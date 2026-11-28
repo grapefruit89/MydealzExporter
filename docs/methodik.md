@@ -2,6 +2,7 @@
 status: active
 type: concept
 tags: [scraping, methodik, graphql, crawler-design]
+anchors: [genchi-genbutsu, separation-of-concerns]
 summary: "Übertragbare Scraping-Methodik: strukturierte Datenquellen vor CSS-Selektoren, GraphQL-Payloads, Rate-Limits und Drift-Erkennung."
 ---
 

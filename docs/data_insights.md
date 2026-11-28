@@ -3,6 +3,7 @@ status: active
 type: reference
 tags: [mydealz, graphql, schema, insights, drift]
 summary: "GraphQL- und DOM-Eigenheiten der mydealz/Pepper-API: Thread-ID-Constraint, repliesPreview-Nesting, Drift-Signale und Filterregeln."
+sections: [1-api-peculiarities-the-tricks, 2-signal-vs-noise-cleaning-strategy, 3-proposed-clean-schema, 4-externe-quellen-pepperdealsscraper-referenz]
 ---
 
 # MyDealz Data Structure & Signal Analysis

@@ -3,6 +3,7 @@ status: completed
 type: report
 tags: [architecture, review, grok]
 summary: "Externe Architektur-Gegenprüfung von Grok (2026-09-04): Ist-Zustand, zwei Use-Cases, Risiken und Empfehlungen."
+sections: [1-was-das-repo-wirklich-ist, 2-ist-zustand-hart, 3-was-von-din-briefneo-uebertragbar-ist, 4-zielarchitektur-klein, 5-side-panel-konkreter-schnitt, 6-on-device-ai-welche-api-wofuer, 7-was-ihr-nicht-bauen-sollt, 8-bugs-die-vor-features-weg-muessen, 9-mini-reihenfolge, 10-urteil, 11-eingefrorene-use-cases, 12-stack-grenze-html-css-first-kein-python, 13-die-chrome-links-zuordnung, 14-gegenpruefung-externes-review-v16-2, 15-verbindlicher-satz]
 ---
 
 # review_grok.md
