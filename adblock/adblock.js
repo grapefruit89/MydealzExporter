@@ -157,6 +157,7 @@
 
   function scan(root) {
     let n = 0;
+    unexclude();
     for (const el of collect(root || document)) if (apply(el)) n++;
     // Zusätzliche Aufräum-Selektoren (keine Ads, z. B. NSFW-Blur-Overlays)
     const scope = root || document;
@@ -181,6 +182,20 @@
     document.querySelectorAll('[data-mde-clean]').forEach(el => {
       el.removeAttribute('data-mde-clean');
       el.style.removeProperty('display');
+    });
+  }
+
+  /* Markierung loesen, wenn ein Container inzwischen redaktionellen Inhalt hat. */
+  function unexclude() {
+    const ex = cfg.excludeSelectors || [];
+    if (!ex.length) return;
+    document.querySelectorAll('[data-mde-adblock]').forEach(el => {
+      if (ex.some(sel => (el.matches && el.matches(sel)) || (el.querySelector && el.querySelector(sel)))) {
+        el.removeAttribute('data-mde-adblock');
+        el.style.removeProperty('display');
+        const ov = el.querySelector(':scope > .mde-adblock-overlay');
+        if (ov) ov.remove();
+      }
     });
   }
 
