@@ -13,9 +13,12 @@ Isolated-World-Global, kein Import nötig):
 "content_scripts": [{
   "matches": ["https://www.mydealz.de/*"],
   "js": ["adblock/adblock.js"],
-  "run_at": "document_idle"
+  "run_at": "document_start"
 }]
 ```
+
+`run_at: document_start` ist wichtig: Das Modul setzt die Hide-CSS sofort, bevor
+die Seite zum ersten Mal zeichnet — sonst blitzen die Ads kurz auf (FOUC).
 
 Das Modul startet sich selbst und scannt auch nach SPA-Navigation erneut
 (MutationObserver, debounced). Es läuft auf **allen** mydealz-Seiten

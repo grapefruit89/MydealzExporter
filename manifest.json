@@ -20,7 +20,7 @@
     {
       "matches": ["https://www.mydealz.de/*"],
       "js": ["adblock/adblock.js"],
-      "run_at": "document_idle"
+      "run_at": "document_start"
     },
     {
       "matches": ["https://www.mydealz.de/deals/*", "https://www.mydealz.de/gutscheine/*", "https://www.mydealz.de/diskussion/*"],

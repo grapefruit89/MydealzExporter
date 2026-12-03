@@ -155,8 +155,33 @@
     return !had;
   }
 
+  /* CSS, das schon vor dem ersten Paint greift (gegen FOUC). */
+  function hideCss() {
+    const ex = '[data-t="internalLinking"]';
+    const sels = [
+      ...cfg.slotSelectors,
+      ...cfg.promoSelectors,
+      ...cfg.cleanupSelectors,
+      '.slot:has(.slot-label)'
+    ];
+    return sels.map(s => `${s}:not(:has(${ex}))`).join(',') + '{display:none!important}';
+  }
+
+  function injectStyle() {
+    const existing = document.getElementById('mde-adblock-style');
+    if (cfg.mode !== 'hide') { if (existing) existing.remove(); return; }
+    if (existing) { existing.textContent = hideCss(); return; }
+    const root = document.head || document.documentElement;
+    if (!root) return;
+    const st = document.createElement('style');
+    st.id = 'mde-adblock-style';
+    st.textContent = hideCss();
+    root.appendChild(st);
+  }
+
   function scan(root) {
     let n = 0;
+    injectStyle();
     unexclude();
     for (const el of collect(root || document)) if (apply(el)) n++;
     // Zusätzliche Aufräum-Selektoren (keine Ads, z. B. NSFW-Blur-Overlays)
@@ -214,14 +239,15 @@
   const api = {
     init: start,
     refresh: () => scan(document),
-    config: opts => { cfg = Object.assign(cfg, opts || {}); return cfg; },
+    config: opts => { cfg = Object.assign(cfg, opts || {}); injectStyle(); return cfg; },
     reset,
     count: () => document.querySelectorAll('[data-mde-adblock="done"]').length,
     collect
   };
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
+  // Sofort (bei document_start) die Hide-CSS setzen, damit nichts aufblitzt.
+  injectStyle();
+  start();
 
   global.MDEAdblock = api;
 })(window);
