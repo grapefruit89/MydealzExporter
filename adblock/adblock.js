@@ -27,7 +27,7 @@
   'use strict';
 
   const DEFAULTS = {
-    mode: 'highlight',
+    mode: 'hide',
     labelRe: /^(anzeige|anzeigen|gesponsert|werbung|sponsored)$/i,
     slotSelectors: [
       '[id^="native-ad-"]',

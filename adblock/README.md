@@ -29,7 +29,7 @@ Das Modul startet sich selbst und scannt auch nach SPA-Navigation erneut
 
 ```js
 window.MDE_ADBLOCK_CONFIG = {
-  mode: 'highlight',         // 'hide' | 'highlight'
+  mode: 'hide',              // 'hide' | 'highlight'
   slotSelectors: ['[id^="native-ad-"]', '[id^="ad-"]', '[data-google-query-id]'],
   cardSelectors: ['.listLayout-box', '.slot', 'article'],
   cleanupSelectors: ['[class*="imgFrame-overlay--nsfw"]'],
