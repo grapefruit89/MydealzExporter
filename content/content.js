@@ -14,8 +14,7 @@
    aufheben: bei /visit/-Redirects steckt die echte Ziel-URL oft im title. */
 function extractLinks(html) {
   if (!html) return [];
-  const tmp = document.createElement('div');
-  tmp.innerHTML = html;
+  const tmp = new DOMParser().parseFromString(html, 'text/html').body;
   const out = [];
   const seen = new Set();
   for (const a of tmp.querySelectorAll('a[href]')) {
@@ -249,8 +248,7 @@ const GQL = {
 
   cleanText(html) {
     if (!html) return '';
-    const tmp = document.createElement('div');
-    tmp.innerHTML = html;
+    const tmp = new DOMParser().parseFromString(html, 'text/html').body;
     // Links als [label](href) erhalten — sonst fallen sie bei innerText weg
     for (const a of tmp.querySelectorAll('a')) {
       const href = a.getAttribute('href') || '';

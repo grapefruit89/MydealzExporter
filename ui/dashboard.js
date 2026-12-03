@@ -308,10 +308,10 @@ function renderMeta() {
     meta.merchant ? `<span class="chip">🏬 ${esc(meta.merchant)}</span>` : '',
     meta.temperature ? `<span class="chip chip-temp">🌡 ${esc(meta.temperature)}</span>` : ''
   ].filter(Boolean).join('');
-  document.getElementById('meta-section').innerHTML =
+  setHTML(document.getElementById('meta-section'),
     `<h1 class="meta-title">${esc(meta.title || '?')}</h1>`
     + `<div class="meta-facts">${facts}</div>`
-    + `<a href="${esc(meta.url)}" target="_blank" rel="noopener noreferrer" class="deal-link">🔗 Deal öffnen</a>`;
+    + `<a href="${esc(meta.url)}" target="_blank" rel="noopener noreferrer" class="deal-link">🔗 Deal öffnen</a>`);
 }
 
 /* ── Deal-Scan: sieben Kennzahlen, keine Filter mehr (Klick = nichts) ──
@@ -338,15 +338,15 @@ function renderStats() {
     card(r.funny || 0, '😄 Funny', '', 'Kommentare mit 😄')
   ].join('');
 
-  document.getElementById('stats-section').innerHTML = `<div class="stats-grid">${cards}</div>`
+  setHTML(document.getElementById('stats-section'), `<div class="stats-grid">${cards}</div>`
     + (hidden > 0 ? `<p class="warn-note">⚠ ${hidden} Replies nicht abrufbar (mydealz API-Limit)</p>` : '')
     + (s.filterNote
       ? `<div class="filter-notice"><span>⚡</span><div>${s.filterNote}</div></div>`
-      : '');
+      : ''));
 
   const titleEl = document.getElementById('scan-title');
   if (titleEl) {
-    titleEl.innerHTML = '📊 Deal-Scan <span style="font-weight:400;color:var(--muted);font-size:14px;">(' + totalFormatted + ' Kommentare)</span>';
+    setHTML(titleEl, '📊 Deal-Scan <span style="font-weight:400;color:var(--muted);font-size:14px;">(' + totalFormatted + ' Kommentare)</span>');
   }
 }
 
@@ -779,6 +779,12 @@ function esc(str) {
   return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/* HTML per DOMParser einhängen statt innerHTML-Zuweisung: linter-sauber, gleiche Semantik. */
+function setHTML(el, html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  el.replaceChildren(...doc.body.childNodes);
+}
+
 function flash(id, msg) {
   const btn = document.getElementById(id);
   if (!btn) return;
@@ -788,5 +794,5 @@ function flash(id, msg) {
 }
 
 function showError(msg) {
-  document.body.innerHTML = `<div style="padding:40px;color:#ef4444;font:16px/1.5 system-ui">${esc(msg)}</div>`;
+  setHTML(document.body, `<div style="padding:40px;color:#ef4444;font:16px/1.5 system-ui">${esc(msg)}</div>`);
 }

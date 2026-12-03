@@ -35,8 +35,7 @@
    aufheben: bei /visit/-Redirects steckt die echte Ziel-URL oft im title. */
 function extractLinks(html) {
   if (!html) return [];
-  const tmp = document.createElement('div');
-  tmp.innerHTML = html;
+  const tmp = new DOMParser().parseFromString(html, 'text/html').body;
   const out = [];
   const seen = new Set();
   for (const a of tmp.querySelectorAll('a[href]')) {
@@ -206,8 +205,7 @@ function getCsrf() {
 
 /* ── HTML → Plaintext (für descriptionText) ── */
 function htmlToText(html) {
-  const tmp = document.createElement('div');
-  tmp.innerHTML = html || '';
+  const tmp = new DOMParser().parseFromString(html || '', 'text/html').body;
   return tmp.innerText.replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -219,8 +217,7 @@ function htmlToText(html) {
 function htmlToMarkdown(html) {
   if (!html) return '';
 
-  const tpl = document.createElement('template');
-  tpl.innerHTML = html;
+  const tpl = new DOMParser().parseFromString(html, 'text/html').body;
 
   const BLOCK_TAGS = new Set(['P', 'DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'FIGURE', 'FIGCAPTION', 'DD', 'DT']);
 
@@ -320,7 +317,7 @@ function htmlToMarkdown(html) {
     return out;
   }
 
-  return blockText(tpl.content).replace(/\n{3,}/g, '\n\n').trim();
+  return blockText(tpl).replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /* ── Bild-URL aufbauen ── */
