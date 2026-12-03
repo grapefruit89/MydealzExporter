@@ -846,8 +846,8 @@ function injectButton() {
   const makeBtn = (bg, textColor) => {
     const b = document.createElement('button');
     Object.assign(b.style, {
-      height:'36px',padding:'0 14px',background:bg,color:textColor,
-      border:'none',borderRadius:'999px',fontSize:'12px',fontWeight:'700',
+      height:'48px',padding:'0 22px',background:bg,color:textColor,
+      border:'none',borderRadius:'999px',fontSize:'14px',fontWeight:'700',
       fontFamily:'"Averta CY","Helvetica Neue",Helvetica,system-ui,sans-serif',
       letterSpacing:'.1px',boxShadow:'0 4px 16px rgba(15,23,42,.18)',
       cursor:'pointer',transition:'background .15s, transform .1s',
@@ -866,10 +866,6 @@ function injectButton() {
 
   const btn = makeBtn('#16A34A', '#fff');
   btn.id = 'mde-ai-btn';
-  btn.style.height = '48px';
-  btn.style.padding = '0 22px';
-  btn.style.fontSize = '14px';
-  btn.style.boxShadow = '0 4px 16px rgba(15,23,42,.18)';
   const lbl = () => document.getElementById('mde-ai-label');
   btn.innerHTML = '🧠 <span id="mde-ai-label">Export &amp; Analyse</span>';
   hover(btn, '#15803D', '#16A34A');
