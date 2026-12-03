@@ -869,7 +869,7 @@ function injectButton() {
   btn.style.height = '48px';
   btn.style.padding = '0 22px';
   btn.style.fontSize = '14px';
-  btn.style.boxShadow = '0 6px 22px rgba(22,163,74,.4)';
+  btn.style.boxShadow = '0 4px 16px rgba(15,23,42,.18)';
   const lbl = () => document.getElementById('mde-ai-label');
   btn.innerHTML = '🧠 <span id="mde-ai-label">Export &amp; Analyse</span>';
   hover(btn, '#15803D', '#16A34A');
