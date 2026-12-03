@@ -1,0 +1,166 @@
+/* =====================================================================
+   MyDealz Adblock — eigenständiges Modul (Zero-Build, kein Import nötig)
+   ---------------------------------------------------------------------
+   Zweck: Werbe- und Tracking-Boxen auf mydealz erkennen und entfernen.
+   Wiederverwendbar in einer künftigen mydealz-Extension: Datei einfach als
+   erstes Content-Script laden; Konfiguration optional über
+   `window.MDE_ADBLOCK_CONFIG` VOR dem Laden oder `MDEAdblock.config({...})`.
+
+   Erkennung (zwei Wege, kombinierbar):
+     1. Bekannte Ad-Slots  → slotSelectors (Google Ad Manager, native, sidebar)
+     2. Label "Anzeige"/"Gesponsert"/"Werbung"/"Sponsored" → ganze Karte
+        (vom Label nach oben zum nächsten cardSelector, z. B. .listLayout-box)
+
+   API (global `MDEAdblock`):
+     MDEAdblock.init(opts?)    startet Scan + MutationObserver
+     MDEAdblock.refresh()      scannt die Seite erneut
+     MDEAdblock.config(opts)   Konfiguration ändern (z. B. mode)
+     MDEAdblock.reset()        Markierungen/Hide rückgängig machen
+     MDEAdblock.count()        Anzahl erkannter/verarbeiteter Ads
+     MDEAdblock.collect(root)  nur erkennen, nichts verändern
+
+   Modi:
+     mode: 'hide'       → setzt display:none (Standard, für den Betrieb)
+     mode: 'highlight'  → legt rotes 40%-Overlay über die ganze Karte (Diagnose)
+   ===================================================================== */
+(function (global) {
+  'use strict';
+
+  const DEFAULTS = {
+    mode: 'hide',
+    labelRe: /^(anzeige|anzeigen|gesponsert|werbung|sponsored)$/i,
+    slotSelectors: [
+      '[id^="native-ad-"]',
+      '[id^="ad-"]',
+      '[data-google-query-id]'
+    ],
+    // Reihenfolge = Priorität: äußere Karte zuerst, damit nicht nur das Bild verschwindet.
+    cardSelectors: [
+      '.listLayout-box',
+      '.slot',
+      '.thread--type-list',
+      '.thread--shadow',
+      'article',
+      '[data-id]'
+    ],
+    minWidth: 100,
+    minHeight: 60,
+    maxLabelDepth: 8,
+    observe: true,
+    debounce: 300
+  };
+
+  let cfg = Object.assign({}, DEFAULTS, global.MDE_ADBLOCK_CONFIG || {});
+  let observer = null;
+  let timer = null;
+
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+  const done = el => el.getAttribute('data-mde-adblock') === 'done';
+
+  function sizeOk(el) {
+    const r = el.getBoundingClientRect();
+    return r.width >= cfg.minWidth && r.height >= cfg.minHeight;
+  }
+
+  /* Vom Treffer (Label oder Ad-Slot) zur ganzen Karte hochziehen.
+     Priorität = cardSelectors-Reihenfolge: die äußerste passende Karte gewinnt. */
+  function cardFor(el) {
+    const chain = [];
+    let cur = el;
+    for (let i = 0; i < cfg.maxLabelDepth && cur && cur !== document.body; i++) {
+      chain.push(cur);
+      cur = cur.parentElement;
+    }
+    for (const sel of cfg.cardSelectors) {
+      for (const node of chain) {
+        if (node.matches && node.matches(sel) && sizeOk(node)) return node;
+      }
+    }
+    return null;
+  }
+
+  function collect(root) {
+    const found = new Set();
+
+    // 1) bekannte Ad-Slots → möglichst die ganze Karte (auch wenn (noch) 0×0)
+    for (const sel of cfg.slotSelectors) {
+      for (const el of root.querySelectorAll(sel)) {
+        found.add(cardFor(el) || el);
+      }
+    }
+
+    // 2) "Anzeige"-Labels → ganze Karte
+    for (const el of root.querySelectorAll('span, div, a, p')) {
+      if (el.childElementCount > 2) continue;
+      const t = norm(el.textContent);
+      if (t.length > 24 || !cfg.labelRe.test(t)) continue;
+      const card = cardFor(el);
+      if (card && sizeOk(card)) found.add(card);
+    }
+
+    // verschachtelte Treffer entfernen: nur die äußerste Karte behalten
+    const list = [...found];
+    return list.filter(el => !list.some(other => other !== el && other.contains(el)));
+  }
+
+  function apply(el) {
+    if (!el || done(el)) return false;
+    el.setAttribute('data-mde-adblock', 'done');
+    if (cfg.mode === 'highlight') {
+      if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      if (!el.querySelector(':scope > .mde-adblock-overlay')) {
+        const ov = document.createElement('div');
+        ov.className = 'mde-adblock-overlay';
+        ov.style.cssText =
+          'position:absolute;inset:0;background:rgba(255,0,0,.4);' +
+          'border:2px solid rgba(255,0,0,.9);pointer-events:none;' +
+          'z-index:2147483000;box-sizing:border-box;';
+        el.appendChild(ov);
+      }
+    } else {
+      el.style.setProperty('display', 'none', 'important');
+    }
+    return true;
+  }
+
+  function scan(root) {
+    let n = 0;
+    for (const el of collect(root || document)) if (apply(el)) n++;
+    return n;
+  }
+
+  function reset() {
+    document.querySelectorAll('[data-mde-adblock]').forEach(el => {
+      el.removeAttribute('data-mde-adblock');
+      el.style.removeProperty('display');
+      const ov = el.querySelector(':scope > .mde-adblock-overlay');
+      if (ov) ov.remove();
+    });
+  }
+
+  function start() {
+    scan(document);
+    if (cfg.observe && !observer) {
+      observer = new MutationObserver(() => {
+        clearTimeout(timer);
+        timer = setTimeout(() => { try { scan(document); } catch (_) {} }, cfg.debounce);
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    }
+    return api;
+  }
+
+  const api = {
+    init: start,
+    refresh: () => scan(document),
+    config: opts => { cfg = Object.assign(cfg, opts || {}); return cfg; },
+    reset,
+    count: () => document.querySelectorAll('[data-mde-adblock="done"]').length,
+    collect
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+
+  global.MDEAdblock = api;
+})(window);

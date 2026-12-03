@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MyDealz AI Exporter",
-  "version": "17.15",
+  "version": "17.16",
   "description": "Deal-Exporter & KI-Kommentar-Analyse für mydealz.de",
   "permissions": ["storage", "tabs", "clipboardWrite", "downloads"],
   "host_permissions": [
@@ -19,7 +19,7 @@
   "content_scripts": [
     {
       "matches": ["https://www.mydealz.de/deals/*", "https://www.mydealz.de/gutscheine/*", "https://www.mydealz.de/diskussion/*"],
-      "js": ["content/content.js"],
+      "js": ["adblock/adblock.js", "content/content.js"],
       "run_at": "document_idle"
     },
     {
@@ -28,7 +28,7 @@
         "https://www.mydealz.de/gruppe/*",
         "https://www.mydealz.de/group/*"
       ],
-      "js": ["content/listing.js"],
+      "js": ["adblock/adblock.js", "content/listing.js"],
       "run_at": "document_idle"
     }
   ],

@@ -15,7 +15,7 @@ summary: "Verhaltensvertrag: MV3-Vanilla-Invarianten, Zero-Polyfill-Chromium-Bas
 1. **Vanilla MV3, Zero-Build:** Nur `manifest.json` + handgeschriebenes HTML/CSS/JS.
    **Verboten:** Vite, Plasmo, Webpack, Babel, TypeScript, React/Vue/Svelte, `npm`-Pakete im
    Extension-Bundle, jedes neue Scaffold. Bestehender Code wird nicht „modernisiert".
-   **Layout:** vier Ordner — `content/` (Scraper), `ui/` (Cockpit, Popup, Icons), `tools/` (Gates), `docs/` (Doku); `manifest.json` + `service-worker.js` in der Wurzel.
+   **Layout:** fünf Ordner — `content/` (Scraper), `adblock/` (Werbe-/Tracking-Filter), `ui/` (Cockpit, Popup, Icons), `tools/` (Gates), `docs/` (Doku); `manifest.json` + `service-worker.js` in der Wurzel.
 2. **Baseline Chromium 150+, Zero-Polyfill:** Native APIs genügen (`structuredClone`,
    `Promise.withResolvers`, `chrome.storage.session`, `Array.prototype.at`, `Set`-Methoden).
    Kein Transpiler, kein Polyfill, kein Legacy-Fallback.
@@ -35,7 +35,7 @@ summary: "Verhaltensvertrag: MV3-Vanilla-Invarianten, Zero-Polyfill-Chromium-Bas
 8. **Zwei Use-Cases, eingefroren:** Listing-Export (UC1) und Deal-/Kommentar-Export (UC2).
    Neue Produktflächen nur nach Auftrag, siehe `docs/review_grok.md` §11.
 9. **Tiefe Module, 15–40 KiB [anchor:deep-modules]:** Jede Content-/UI-JS-Datei liegt zwischen
-   15 und 40 KiB (≈300–800 Zeilen). Kleinere Shallow Modules kosten Tool-Call-Zersplitterung,
+   15 und 40 KiB (≈300–800 Zeilen) — Ausnahme: `adblock/` ist bewusst klein und eigenständig (Reuse). Kleinere Shallow Modules kosten Tool-Call-Zersplitterung,
    größere den Kontext-Hop. Zero-Build erlaubt keine Imports — gemeinsame Helfer stehen als
    byte-identischer `shared-bootstrap`-Block in `content.js` und `listing.js`, nie in einer
    Mini-Datei. Gate: `tools/repo-map-check.mjs`. Vorbild: John Ousterhout, *A Philosophy of
@@ -65,6 +65,6 @@ Kein `npm run dev`, kein Testframework — es gibt keins und es wird keins einge
 ## 4. Definition of Done
 
 1. `node --check` grün, `manifest.json` valides JSON, Modul-Gate grün.
-2. Bei Verhaltensänderung: `version` in `manifest.json` erhöhen (aktuell `17.15`).
+2. Bei Verhaltensänderung: `version` in `manifest.json` erhöhen (aktuell `17.16`).
 3. Nur die von der Aufgabe genannten Dateien geändert; Doku-Aufträge fassen **keinen** Quellcode an.
 4. Doku-Fakten (GraphQL-Eigenheiten) gehören nach `docs/data_insights.md`, nicht in den Chat.

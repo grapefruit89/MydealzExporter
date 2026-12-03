@@ -54,6 +54,7 @@ summary: "Kanonische LLM-Map: Inventar, Task-to-File-Matrix und Live-Fakten für
 | **Neues Feature bewerten / Scope-Grenze** | `docs/review_grok.md` §7, §11 | `docs/methodik.md` |
 | **Extension laden, DevTools-MCP, Systemprompt** | `docs/AI-AGENTS-CLI.md` | `README.md` §Installation |
 | **Ordner-Layout, neue Datei einsortieren** | `AGENTS.md` §1.1 | `tools/repo-map-check.mjs` |
+| **Werbung/Tracking blocken** | `adblock/adblock.js` | `adblock/README.md` |
 | **Cockpit-Budget verletzt** | `AGENTS.md`, `map.md` kürzen | `tools/repo-map-check.mjs` |
 
 ## 3. Live-Fakten & Invarianten (Single Source of Truth)
@@ -61,10 +62,10 @@ summary: "Kanonische LLM-Map: Inventar, Task-to-File-Matrix und Live-Fakten für
 | Schlüssel | Wert |
 | :--- | :--- |
 | **Stack** | Manifest V3, Vanilla JS, kein Build, kein Framework (Chromium 150+) |
-| **Version** | `17.15` in `manifest.json` — bei Verhaltensänderung erhöhen |
+| **Version** | `17.16` in `manifest.json` — bei Verhaltensänderung erhöhen |
 | **Permissions** | `storage`, `tabs`, `clipboardWrite`, `downloads` |
 | **Hosts** | `https://www.mydealz.de/*`, `https://generativelanguage.googleapis.com/*`, `https://api.groq.com/*`, `https://api.openai.com/*`, `https://openrouter.ai/*` |
-| **Ordner** | `content/` · `ui/` · `tools/` · `docs/` — sonst nichts (Wurzel nur Manifest, SW, Doku-Einstiege) |
+| **Ordner** | `content/` · `adblock/` · `ui/` · `tools/` · `docs/` — sonst nichts (Wurzel nur Manifest, SW, Doku-Einstiege) |
 | **Content-Script-Form** | Ein Bundle je Seitentyp (`content/content.js` Deal, `content/listing.js` Listing) inkl. `shared-bootstrap` |
 | **Modulgröße** | 15–40 KiB je Content-/UI-JS, `[anchor:deep-modules]` (Ousterhout); Gate `repo-map-check` |
 | **Autor*in-Quelle** | `isAuthor` = `userId`-Match → Username-Match → DOM-Badge `Autor*in` (kein GQL-Feld) |
