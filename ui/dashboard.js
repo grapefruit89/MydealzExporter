@@ -340,13 +340,13 @@ function renderStats() {
 
   document.getElementById('stats-section').innerHTML = `<div class="stats-grid">${cards}</div>`
     + (hidden > 0 ? `<p class="warn-note">⚠ ${hidden} Replies nicht abrufbar (mydealz API-Limit)</p>` : '')
-    + (s.filteredNonsense || s.filterNote || (deal.meta?.commentCount && deal.meta.commentCount > total)
-      ? `<div class="filter-notice"><span>⚡</span><div><strong>Ratenlimit-Schutz aktiv:</strong> Inhaltslose Einzeiler (&lt; 50 Zeichen ohne Reaktionen) wurden automatisch gefiltert, um Server-Drosselungen zu verhindern und den Fokus auf relevante Beiträge zu legen.</div></div>`
+    + (s.filterNote
+      ? `<div class="filter-notice"><span>⚡</span><div>${s.filterNote}</div></div>`
       : '');
 
   const titleEl = document.getElementById('scan-title');
   if (titleEl) {
-    titleEl.innerHTML = '📊 Deal-Scan <span style="font-weight:400;color:var(--text-muted);font-size:14px;">(' + totalFormatted + ' Kommentare)</span>';
+    titleEl.innerHTML = '📊 Deal-Scan <span style="font-weight:400;color:var(--muted);font-size:14px;">(' + totalFormatted + ' Kommentare)</span>';
   }
 }
 
@@ -469,8 +469,8 @@ function buildMarkdown() {
     `| **Dealersteller** | @${mdCell(meta.author || 'unbekannt')} (${s.authorCommentCount || 0} Beiträge) |`,
     `| **URL** | ${meta.url || ''} |`,
     '',
-    ...(s.filteredNonsense || s.filterNote
-      ? ['> ℹ️ **Ratenlimit-Schutz aktiv:** Inhaltslose Einzeiler (< 50 Zeichen ohne Reaktionen) wurden automatisch gefiltert.', '']
+    ...(s.filterNote
+      ? [`> ℹ️ ${s.filterNote}`, '']
       : []),
     ...(deal.incomplete
       ? [`> ⚠️ **EXPORT UNVOLLSTÄNDIG** — Rate-Limit-Antwort. Gesichert: ${s.totalTopLevel ?? 0} Top-Level, ${s.totalRepliesVisible ?? 0} Replies.`, '']
@@ -568,11 +568,22 @@ function download(content, name, type) {
 // - 300+ Kommentare → Map-Reduce (Batch-Zusammenfassungen)
 
 const CONTEXT_LIMIT = 20000; // Zeichen (~5k Tokens, konservativ für Cloud-Modelle)
-const PRICE_HINTS = ['preis', 'euro', 'kost', 'günstig', 'rabatt', 'prozent', 'discount', 'angebot', 'händler', 'merchant'];
+// Metadaten-only nur bei echten Preis-/Händler-Fragen. Ganzes Wort, damit
+// "Vergleichspreis" oder "Versteckte Kosten" den Thread nicht wegfiltern.
+const META_TOKENS = new Set(['preis', 'preise', 'euro', 'kosten', 'kostet', 'teuer', 'günstig', 'rabatt', 'prozent', 'discount', 'angebot', 'händler', 'handler', 'merchant']);
+const THREAD_TOKENS = new Set(['kommentar', 'kommentare', 'stimmung', 'meinung', 'meinungen', 'community', 'diskussion', 'diskutiert', 'erfahrung', 'erfahrungen', 'haken', 'problem', 'probleme', 'fazit', 'lohnt']);
+
+function tokenize(s) {
+  return String(s || '').toLowerCase().split(/[^0-9a-zäöüß]+/).filter(Boolean);
+}
 
 function needsComments(prompt) {
-  const p = String(prompt || '').toLowerCase();
-  return !PRICE_HINTS.some(k => p.includes(k)) || p.includes('kommentar');
+  // Preset-Analysen beziehen sich immer auf den Thread — nie auf Metadaten kürzen.
+  if (Object.values(PROMPTS).includes(prompt)) return true;
+  const tokens = tokenize(prompt);
+  if (tokens.some(t => THREAD_TOKENS.has(t))) return true;
+  // Nur wenn ausschließlich Preis-/Händler-Vokabular vorkommt, Kommentare weglassen.
+  return !tokens.some(t => META_TOKENS.has(t));
 }
 
 function dealHeader() {
@@ -654,6 +665,7 @@ async function callAI(prompt, ctx) {
     const modelName = apiKey.startsWith('gsk_') ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini';
     const resp = await fetch(endpoint, {
       method: 'POST',
+      signal: AbortSignal.timeout(60000),
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
       body: JSON.stringify({
         model: modelName,
@@ -678,6 +690,7 @@ async function callAI(prompt, ctx) {
     const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey),
       {
         method: 'POST',
+        signal: AbortSignal.timeout(60000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
@@ -736,7 +749,9 @@ function setupAI() {
 async function runAI(prompt) {
   const out = document.getElementById('ai-output');
   out.textContent = '⏳ Analysiere...';
-  document.querySelectorAll('.ai-prompt-btn').forEach(b => b.disabled = true);
+  // Presets UND Freitext-Button sperren — sonst startet ein zweiter (kostenpflichtiger) Call.
+  const controls = [...document.querySelectorAll('.ai-prompt-btn'), document.getElementById('btn-custom-ai')].filter(Boolean);
+  controls.forEach(b => b.disabled = true);
   try {
     const total = deal.comments?.length || 0;
     const filtered = relevantComments();
@@ -750,10 +765,13 @@ async function runAI(prompt) {
       out.textContent = await callAI(prompt, ctx);
     }
   } catch (e) {
-    out.textContent = '❌ ' + e.message;
-    if (e.message.includes('API-Key')) { out.textContent += '\n\nBitte Key im Extension-Popup eintragen.'; }
+    const msg = e?.name === 'TimeoutError'
+      ? 'Zeitüberschreitung nach 60 s — der Anbieter antwortet nicht.'
+      : e.message;
+    out.textContent = '❌ ' + msg;
+    if (String(msg).includes('API-Key')) { out.textContent += '\n\nBitte Key im Extension-Popup eintragen.'; }
   } finally {
-    document.querySelectorAll('.ai-prompt-btn').forEach(b => b.disabled = false);
+    controls.forEach(b => b.disabled = false);
   }
 }
 

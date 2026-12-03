@@ -143,7 +143,7 @@ const LLM_GUIDE = {
   }
 };
 
-/* Kommentarbaum → flache Zeilen, pre-order (Eltern vor Kindern). */
+/* Baum → flache Zeilen, pre-order (Eltern vor Kindern). */
 function flattenToColumnar(comments) {
   const rows = [];
   const walk = c => {
@@ -167,7 +167,7 @@ function flattenToColumnar(comments) {
   return rows;
 }
 
-/* Kopf lesbar, Matrix eine Zeile pro Tupel — JSON-valide, token-sparsam. */
+/* Kopf lesbar, Matrix pro Tupel — JSON-valide. */
 function serializeColumnar(meta, stats, comments) {
   const rows = flattenToColumnar(comments).map(r => JSON.stringify(r));
   const head = JSON.stringify({ _llm: LLM_GUIDE, meta: pruneEmpty(meta), stats: pruneEmpty(stats) }, null, 2);
@@ -208,6 +208,10 @@ const log = {
   debug(msg, ...args) {
     console.debug(`%cMDE:Detail%c ${msg}`, this._style, '', ...args);
   },
+  gqlHints(errors) {
+    const d = (errors || []).map(e => e.message || JSON.stringify(e)).join(' | ');
+    if (d) console.debug(`%cMDE:Detail%c ℹ️ GQL-Hinweise: ${d}`, this._style, '');
+  },
   error(msg, err) {
     const detail = err?.stack || err?.message || String(err);
     console.error(`%cMDE:Detail%c ❌ ${msg}`, this._style, '', detail);
@@ -247,8 +251,7 @@ const GQL = {
     if (!html) return '';
     const tmp = document.createElement('div');
     tmp.innerHTML = html;
-    // Links inline als [label](href) erhalten (Muster aus dem alten Deep-State-Script) —
-    // sonst fallen sie beim innerText-Plaintext komplett weg
+    // Links als [label](href) erhalten — sonst fallen sie bei innerText weg
     for (const a of tmp.querySelectorAll('a')) {
       const href = a.getAttribute('href') || '';
       const label = (a.textContent || '').trim() || 'Link';
@@ -279,7 +282,7 @@ const GQL = {
     const deleted = item.deletedBy ? (item.deletedBy.username || '(gelöscht)') : null;
     // Permalinks: Hauptkommentar → #comment-<id>, Antwort → #reply-<id>
     const base = location.origin + location.pathname;
-    // Hierarchie: isReply/parentCommentId = autoritative GQL-Quelle; mainCommentId = Root.
+    // Hierarchie: parentCommentId = autoritativ; mainCommentId = Root.
     const isReply = item.isReply ?? !!(item.parentCommentId || item.mainCommentId);
     const permalink = isReply
       ? `${base}#reply-${item.commentId}`
@@ -306,7 +309,7 @@ const GQL = {
     };
   },
 
-  /* level = Tiefe aus der parentCommentId-Kette (GQL hat kein depth-Feld). */
+  /* level = Tiefe aus parentCommentId (GQL hat kein depth-Feld). */
   assignLevels(comments) {
     const byId = new Map();
     const all = [];
@@ -342,6 +345,7 @@ const GQL = {
     const aliases = parentIds.map(pid =>
       `r${pid}: comments(filter: { threadId: { eq: ${threadId} }, mainCommentId: ${pid} }, limit: 100) {
         items { ${REPLY_FIELDS} }
+        pagination { count last }
       }`
     ).join('\n');
     const res = await fetchWithRetry('/graphql', {
@@ -354,12 +358,16 @@ const GQL = {
     const data = json.data || {};
     const result = {};
     for (const pid of parentIds) {
-      result[pid] = (data[`r${pid}`]?.items || []).map(i => this.transform(i)).filter(Boolean);
+      const node = data[`r${pid}`];
+      result[pid] = {
+        items: (node?.items || []).map(i => this.transform(i)).filter(Boolean),
+        total: node?.pagination?.count ?? null
+      };
     }
     return result;
   },
 
-  /* Button-Vorschau: thread.commentCount zählt Roots+Replies, Pagination nur Roots. */
+  /* Button-Vorschau: commentCount = Roots+Replies. */
   async fetchCommentMeta(threadId) {
     const res = await fetchWithRetry('/graphql', {
       method: 'POST',
@@ -384,7 +392,7 @@ const GQL = {
     };
   },
 
-  /* Top-Level paginiert; Seitenausfall nach Hard-Cap ⇒ Partial-Export statt Throw. */
+  /* Seitenausfall ⇒ Partial-Export. */
   async fetchTopLevel(threadId, onProgress) {
     const makeBody = (page) => JSON.stringify({
       query: this.QUERY_TOPLEVEL,
@@ -422,25 +430,27 @@ const GQL = {
     return { items: all, incomplete, count };
   },
 
-  /* Alles holen; Teilausfall ⇒ incomplete statt komplettem Verwerfen. */
-  async fetchAll(threadId, onProgress) {
+  /* Teilausfall ⇒ incomplete statt komplettem Verwerfen. */
+  async fetchAll(threadId, onProgress, meta = null) {
     if (!this.getXsrf()) throw new Error('Kein XSRF-Token - bitte einloggen!');
 
-    // 1. Top-Level-Kommentare (wirft nur bei komplettem Fehlschlag — Seite 1)
+    // 1. Top-Level (wirft nur bei komplettem Fehlschlag)
     const topLevel = await this.fetchTopLevel(threadId, onProgress);
     const rawItems = topLevel.items;
     let incomplete = topLevel.incomplete;
     const rawItemsCount = rawItems.length;
 
-    // Exakter Root-Nenner: pagination.count aus der ersten Top-Level-Seitenantwort (gratis geliefert)
+    // Exakter Root-Nenner aus Seite 1
     const count = topLevel.count || rawItemsCount;
 
-    // 2. Fehlende Replies nach Signal priorisieren, max. 35 aktive Parents
+    // 2. Fehlende Replies nach Signal priorisieren (Roh-Items: reactionCounts-Array, user.userId).
     const missing = rawItems.filter(item => (item.replyCount || 0) > (item.repliesPreview?.length || 0));
-    const sig = c => (c.isAuthor ? 1000 : 0) + (c.replyCount || 0) * 3 + (c.reactions?.like || 0);
+    const aid = meta?.authorId ? String(meta.authorId) : null, aname = meta?.author || null;
+    const sig = c => ((aid && String(c.user?.userId) === aid) || (aname && c.user?.username === aname) ? 1000 : 0)
+      + (c.replyCount || 0) * 3 + ((c.reactionCounts || []).find(r => String(r.type).toLowerCase() === 'like')?.count || 0);
     const needMoreReplies = missing.sort((a, b) => sig(b) - sig(a)).slice(0, 35);
 
-    // 3. Lade fehlende Replies in Batches von 12 (12 * 21 = ~252 Komplexität, sicher unter 500)
+    // 3. Replies in Batches von 12 (12*21 ≈ 252 Komplexität < 500)
     const BATCH = 12;
     const allReplies = {}; // parentId -> replies[]
     const totalBatches = Math.ceil(needMoreReplies.length / BATCH);
@@ -462,7 +472,7 @@ const GQL = {
       incomplete = true;
     }
 
-    // 4. Transformieren und Replies einhängen (inkl. DOM-Hinweis [data-t="noteworthy"])
+    // 4. Transformieren, Replies einhängen, Noteworthy-DOM-Hinweis
     const noteworthyIds = new Set(
       Array.from(document.querySelectorAll('[data-t="noteworthy"]'))
         .map(el => el.closest('[data-id]')?.getAttribute('data-id'))
@@ -474,9 +484,11 @@ const GQL = {
       if (node && noteworthyIds.has(String(node.id))) {
         node.isNoteworthy = true;
       }
-      const fetchedReplies = allReplies[item.commentId];
-      if (fetchedReplies) {
-        node.replies = fetchedReplies;
+      const fetched = allReplies[item.commentId];
+      if (fetched) {
+        node.replies = fetched.items;
+        const expected = fetched.total ?? item.replyCount ?? node.replies.length;
+        if (expected > node.replies.length) node._hiddenReplies = expected - node.replies.length;
       } else if (item.repliesPreview?.length > 0) {
         node.replies = item.repliesPreview.map(r => {
           const rNode = this.transform(r);
@@ -490,7 +502,7 @@ const GQL = {
       return node;
     }).filter(Boolean);
 
-    // 4b. Baumtiefe setzen (0 = Top-Level, 1+ = Antwort) — Quelle: parentCommentId
+    // 4b. Baumtiefe aus parentCommentId setzen
     this.assignLevels(comments);
 
     // 5. Statistik — Reaktionen über ALLE Kommentare inkl. Replies
@@ -516,8 +528,7 @@ const GQL = {
     };
     if (incomplete) stats.incomplete = true;
     if (missing.length > 35) {
-      stats.filterNote = 'Großer Thread: Inhaltslose Einzeiler (< 50 Zeichen ohne Reaktionen) wurden zum Schutz vor Mydealz-Rate-Limits automatisch gefiltert.';
-      stats.filteredNonsense = true;
+      stats.filterNote = 'Großer Thread: Nur die 35 wichtigsten Reply-Threads wurden nachgeladen (Priorisierung, keine inhaltliche Filterung). Übrige Antworten fehlen im Export.';
     }
 
     return { comments, stats, incomplete };
@@ -553,13 +564,13 @@ function flattenComments(comments) {
   return out;
 }
 
-/* Setzt isAuthor und sammelt Autor-Statistiken (ohne redundanten userIndex-Ballast). */
+/* Setzt isAuthor + Autor-Statistiken. */
 function annotateAuthors(comments, meta) {
   const nodes = flattenComments(comments);
   const domIds = collectDomAuthorIds();
   const authorName = meta?.author || null;
 
-  /* GQL liefert userId nicht in jedem Pfad ⇒ fehlende IDs namensgleich auffüllen. */
+  /* Fehlende userId namensgleich auffüllen. */
   const idByName = new Map();
   for (const n of nodes) {
     if (n.authorId != null && n.authorId !== '') n.authorId = String(n.authorId);
@@ -685,7 +696,7 @@ async function expandAllReplies(onProgress) {
         b.click();
         clicked++;
         onProgress?.(`💬 ${clicked}× Antworten geladen…`);
-        await sleep(150);                                 // Pausen gegen Request-Burst
+        await sleep(350);                                 // Pausen gegen Request-Burst (AGENTS.md §2.2)
       }
       await sleep(700);                                   // Warten bis neue Buttons erscheinen
     }
@@ -706,11 +717,11 @@ function countHiddenReplies() {
   return { hidden, buttons };
 }
 
-/* Sammelt den Export-Satz (Meta + Kommentare + Stats) für Dashboard + Download */
+/* Export-Satz (Meta, Kommentare, Stats) für Dashboard + Download */
 async function collectExport(threadId, onProgress) {
   if (!threadId) throw new Error('Kein Thread');
-  const { comments, stats, incomplete } = await GQL.fetchAll(threadId, onProgress);
   const meta = extractMetadata();
+  const { comments, stats, incomplete } = await GQL.fetchAll(threadId, onProgress, meta);
   if (_commentMeta?.totalCount) meta.commentCount = _commentMeta.totalCount;
   Object.assign(stats, annotateAuthors(comments, meta));
   const jsonString = serializeColumnar(meta, stats, comments);
@@ -756,7 +767,7 @@ function closeDashboardModal() {
   }
 }
 
-/* ::backdrop geht nicht per style-Attribut → winziger Style-Block (CSP erlaubt inline). */
+/* ::backdrop geht nicht per style-Attribut → Style-Block. */
 function ensureModalStyle() {
   const id = `${MODAL_ID}-style`;
   if (document.getElementById(id)) return;
@@ -810,7 +821,7 @@ function openDashboardModal() {
   d.showModal();
 }
 
-/* Schließen-Button lebt im Dashboard-iframe und meldet sich hier zurück */
+/* Schließen-Button im Dashboard-iframe meldet sich hier zurück */
 window.addEventListener('message', e => {
   if (e.data?.type !== 'MDE_CLOSE') return;
   if (e.origin !== `chrome-extension://${chrome.runtime.id}`) return;
@@ -826,15 +837,14 @@ function injectButton() {
   wrap.id = 'mde-ai-wrap';
   wrap.popover = 'manual';   // Top-Layer, damit z-index-Kriege der Seite wirkungslos sind
   Object.assign(wrap.style, {
-    // 84px = 6px Luft über mydealz' "nach oben"-Button (#btn--moveToTop, 42+36px).
-    // `inset` ist Pflicht: sonst setzt die Popover-UA-Regel inset:0 (Widget oben links).
+    // 84px = 6px über mydealz' "nach oben"-Button; inset Pflicht gegen UA-Popover-Regel.
     position:'fixed',inset:'auto 24px 84px auto',bottom:'84px',right:'24px',
     top:'auto',left:'auto',zIndex:'2147483647',
     margin:'0',border:'none',padding:'0',background:'transparent',
     display:'flex',flexDirection:'column',alignItems:'flex-end',gap:'8px'
   });
 
-  /* Mydealz-Button-Sprache: runde Kapseln, Averta-Typografie, 700er Gewicht. */
+  /* Mydealz-Button-Sprache: Kapseln, Averta, 700. */
   const makeBtn = (bg, textColor) => {
     const b = document.createElement('button');
     Object.assign(b.style, {
@@ -968,7 +978,7 @@ function injectButton() {
     }
   });
 
-  // Reihenfolge: Sekundäres oben, Haupt-CTA unten — direkt über mydealz' "nach oben".
+  // Sekundäres oben, Haupt-CTA unten.
   wrap.appendChild(expandBtn);
   wrap.appendChild(dlBtn);
   wrap.appendChild(btn);
