@@ -12,13 +12,14 @@ Isolated-World-Global, kein Import nötig):
 ```json
 "content_scripts": [{
   "matches": ["https://www.mydealz.de/*"],
-  "js": ["adblock/adblock.js", "content/content.js"],
+  "js": ["adblock/adblock.js"],
   "run_at": "document_idle"
 }]
 ```
 
 Das Modul startet sich selbst und scannt auch nach SPA-Navigation erneut
-(MutationObserver, debounced).
+(MutationObserver, debounced). Es läuft auf **allen** mydealz-Seiten
+(auch Startseite), unabhängig vom Deal-/Listing-Bundle.
 
 ## Reuse in einer anderen Extension
 
@@ -28,9 +29,10 @@ Das Modul startet sich selbst und scannt auch nach SPA-Navigation erneut
 
 ```js
 window.MDE_ADBLOCK_CONFIG = {
-  mode: 'hide',              // 'hide' | 'highlight'
+  mode: 'highlight',         // 'hide' | 'highlight'
   slotSelectors: ['[id^="native-ad-"]', '[id^="ad-"]', '[data-google-query-id]'],
   cardSelectors: ['.listLayout-box', '.slot', 'article'],
+  cleanupSelectors: ['[class*="imgFrame-overlay--nsfw"]'],
   labelRe: /^(anzeige|gesponsert|werbung|sponsored)$/i
 };
 ```
@@ -64,14 +66,42 @@ MDEAdblock.refresh();
 
 Damit wird die **ganze Karte** getroffen, nicht nur das Bild.
 
+## Aufräumen (NSFW-Blur)
+
+`cleanupSelectors` blendet keine Ads, sondern störende Overlays aus. Default:
+`[class*="imgFrame-overlay--nsfw"]` — entfernt mydealz' `backdrop-filter: blur(18px)`
+über als NSFW markierten Deal-Bildern, sodass die Bilder sichtbar werden.
+
+```js
+MDEAdblock.config({ cleanupSelectors: [] });  // Blur-Entfernung abschalten
+MDEAdblock.reset(); MDEAdblock.refresh();
+```
+
 ## Modi
 
 - `hide` (Standard): `display:none !important`
 - `highlight` (Diagnose): rotes Overlay `rgba(255,0,0,.4)` über die ganze Karte
 
+## Netzwerk-Blocking (Tracking/Ads)
+
+DOM-Markieren allein stoppt kein Tracking. Zusätzlich blockt
+`adblock/rules.json` per `declarativeNetRequest` die Ad-/Tracker-Domains
+(Criteo, DoubleClick, Google Ads/Analytics, Taboola, Outbrain, Lotame,
+OpenX, Smart, Amazon Ads, Facebook-Pixel u. a.).
+
+```json
+"permissions": ["declarativeNetRequest"],
+"declarative_net_request": {
+  "rule_resources": [{ "id": "ads_tracking", "enabled": true, "path": "adblock/rules.json" }]
+}
+```
+
+Regeln erweitern: einfach weitere `{"urlFilter": "||domain.tld^", ...}`-Objekte
+mit fortlaufender `id` in `rules.json` ergänzen (kein Code-Change nötig).
+
 ## Grenzen
 
+- DOM-Markieren/Hide ist rein visuell; das eigentliche Tracking-Blocking
+  übernimmt `rules.json` per declarativeNetRequest (siehe oben).
 - Nur mydealz-Selektoren als Default; für andere Seiten `slotSelectors` /
   `cardSelectors` / `labelRe` überschreiben.
-- Versteckt nur DOM-Boxen; Netzwerk-Tracking (DoubleClick, Criteo, …) muss
-  zusätzlich per uBlock/DNS geblockt werden.

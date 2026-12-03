@@ -62,11 +62,11 @@ summary: "Kanonische LLM-Map: Inventar, Task-to-File-Matrix und Live-Fakten für
 | Schlüssel | Wert |
 | :--- | :--- |
 | **Stack** | Manifest V3, Vanilla JS, kein Build, kein Framework (Chromium 150+) |
-| **Version** | `17.16` in `manifest.json` — bei Verhaltensänderung erhöhen |
-| **Permissions** | `storage`, `tabs`, `clipboardWrite`, `downloads` |
+| **Version** | `17.18` in `manifest.json` — bei Verhaltensänderung erhöhen |
+| **Permissions** | `storage`, `tabs`, `clipboardWrite`, `downloads`, `declarativeNetRequest` |
 | **Hosts** | `https://www.mydealz.de/*`, `https://generativelanguage.googleapis.com/*`, `https://api.groq.com/*`, `https://api.openai.com/*`, `https://openrouter.ai/*` |
 | **Ordner** | `content/` · `adblock/` · `ui/` · `tools/` · `docs/` — sonst nichts (Wurzel nur Manifest, SW, Doku-Einstiege) |
-| **Content-Script-Form** | Ein Bundle je Seitentyp (`content/content.js` Deal, `content/listing.js` Listing) inkl. `shared-bootstrap` |
+| **Content-Script-Form** | `adblock/adblock.js` auf allen mydealz-Seiten; je Seitentyp `content/content.js` (Deal) bzw. `content/listing.js` (Listing) inkl. `shared-bootstrap` |
 | **Modulgröße** | 15–40 KiB je Content-/UI-JS, `[anchor:deep-modules]` (Ousterhout); Gate `repo-map-check` |
 | **Autor*in-Quelle** | `isAuthor` = `userId`-Match → Username-Match → DOM-Badge `Autor*in` (kein GQL-Feld) |
 | **Payload-Transport** | `STORE_EXPORT` → `chrome.storage.session.pendingExport` → iframe liest via `GET_EXPORT_DATA` |

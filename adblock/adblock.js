@@ -27,7 +27,7 @@
   'use strict';
 
   const DEFAULTS = {
-    mode: 'hide',
+    mode: 'highlight',
     labelRe: /^(anzeige|anzeigen|gesponsert|werbung|sponsored)$/i,
     slotSelectors: [
       '[id^="native-ad-"]',
@@ -46,6 +46,8 @@
     minWidth: 100,
     minHeight: 60,
     maxLabelDepth: 8,
+    // Keine Ads, aber Blend-Overlays: mydealz' NSFW-Blur über Bildern entfernen.
+    cleanupSelectors: ['[class*="imgFrame-overlay--nsfw"]'],
     observe: true,
     debounce: 300
   };
@@ -126,6 +128,16 @@
   function scan(root) {
     let n = 0;
     for (const el of collect(root || document)) if (apply(el)) n++;
+    // Zusätzliche Aufräum-Selektoren (keine Ads, z. B. NSFW-Blur-Overlays)
+    const scope = root || document;
+    for (const sel of cfg.cleanupSelectors) {
+      for (const el of scope.querySelectorAll(sel)) {
+        if (el.getAttribute('data-mde-clean') === 'done') continue;
+        el.setAttribute('data-mde-clean', 'done');
+        el.style.setProperty('display', 'none', 'important');
+        n++;
+      }
+    }
     return n;
   }
 
@@ -135,6 +147,10 @@
       el.style.removeProperty('display');
       const ov = el.querySelector(':scope > .mde-adblock-overlay');
       if (ov) ov.remove();
+    });
+    document.querySelectorAll('[data-mde-clean]').forEach(el => {
+      el.removeAttribute('data-mde-clean');
+      el.style.removeProperty('display');
     });
   }
 

@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "MyDealz AI Exporter",
-  "version": "17.16",
+  "version": "17.18",
   "description": "Deal-Exporter & KI-Kommentar-Analyse für mydealz.de",
-  "permissions": ["storage", "tabs", "clipboardWrite", "downloads"],
+  "permissions": ["storage", "tabs", "clipboardWrite", "downloads", "declarativeNetRequest"],
   "host_permissions": [
     "https://www.mydealz.de/*",
     "https://generativelanguage.googleapis.com/*",
@@ -18,8 +18,13 @@
   },
   "content_scripts": [
     {
+      "matches": ["https://www.mydealz.de/*"],
+      "js": ["adblock/adblock.js"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": ["https://www.mydealz.de/deals/*", "https://www.mydealz.de/gutscheine/*", "https://www.mydealz.de/diskussion/*"],
-      "js": ["adblock/adblock.js", "content/content.js"],
+      "js": ["content/content.js"],
       "run_at": "document_idle"
     },
     {
@@ -28,19 +33,19 @@
         "https://www.mydealz.de/gruppe/*",
         "https://www.mydealz.de/group/*"
       ],
-      "js": ["adblock/adblock.js", "content/listing.js"],
+      "js": ["content/listing.js"],
       "run_at": "document_idle"
     }
   ],
-  "background": {
-    "service_worker": "service-worker.js",
-    "scripts": ["service-worker.js"]
+  "declarative_net_request": {
+    "rule_resources": [{
+      "id": "ads_tracking",
+      "enabled": true,
+      "path": "adblock/rules.json"
+    }]
   },
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "mydealz-ai-exporter@grapefruit89",
-      "data_collection_permissions": { "required": ["none"] }
-    }
+  "background": {
+    "service_worker": "service-worker.js"
   },
   "action": {
     "default_popup": "ui/popup.html",
