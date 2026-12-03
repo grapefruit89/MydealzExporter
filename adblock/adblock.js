@@ -127,10 +127,12 @@
   }
 
   function apply(el) {
-    if (!el || done(el)) return false;
+    if (!el) return false;
+    const had = done(el);
     el.setAttribute('data-mde-adblock', 'done');
     if (cfg.mode === 'highlight') {
       if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      // Overlay bei jedem Scan wiederherstellen, falls die Seite es entfernt hat.
       if (!el.querySelector(':scope > .mde-adblock-overlay')) {
         const ov = document.createElement('div');
         ov.className = 'mde-adblock-overlay';
@@ -139,11 +141,12 @@
           'border:2px solid rgba(255,0,0,.9);pointer-events:none;' +
           'z-index:2147483000;box-sizing:border-box;';
         el.appendChild(ov);
+        return true;
       }
     } else {
       el.style.setProperty('display', 'none', 'important');
     }
-    return true;
+    return !had;
   }
 
   function scan(root) {
