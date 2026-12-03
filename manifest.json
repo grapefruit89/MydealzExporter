@@ -33,7 +33,14 @@
     }
   ],
   "background": {
-    "service_worker": "service-worker.js"
+    "service_worker": "service-worker.js",
+    "scripts": ["service-worker.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "mydealz-ai-exporter@grapefruit89",
+      "data_collection_permissions": { "required": ["none"] }
+    }
   },
   "action": {
     "default_popup": "ui/popup.html",
