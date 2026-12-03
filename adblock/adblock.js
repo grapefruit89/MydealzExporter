@@ -52,7 +52,11 @@
       '#exploreMoreTopWidgetPortal',
       '[id$="WidgetPortal"]',
       '#thread-inject',
-      '[data-t="bannerAd"]'
+      '[data-t="bannerAd"]',
+      '[data-listing-slot]',
+      '[data-t="listingSlot"]',
+      '[data-t="leafletsWidget"]',
+      '.leafletsWidget'
     ],
     // Keine Ads, aber Blend-Overlays: mydealz' NSFW-Blur über Bildern entfernen.
     cleanupSelectors: ['[class*="imgFrame-overlay--nsfw"]'],
