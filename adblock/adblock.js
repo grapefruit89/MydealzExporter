@@ -91,13 +91,17 @@
       }
     }
 
-    // 2) "Anzeige"-Labels → ganze Karte
+    // 2) "Anzeige"-Labels → ganze Karte (auch kleine/leere Slots)
     for (const el of root.querySelectorAll('span, div, a, p')) {
       if (el.childElementCount > 2) continue;
       const t = norm(el.textContent);
       if (t.length > 24 || !cfg.labelRe.test(t)) continue;
-      const card = cardFor(el);
-      if (card && sizeOk(card)) found.add(card);
+      let card = cardFor(el);
+      if (!card) {
+        // Kleine/leere Ad-Karten: Karten-Container ohne Größenprüfung nehmen.
+        card = el.closest('.slot, .listLayout-box, .thread--type-list, .thread--shadow') || el.parentElement;
+      }
+      if (card) found.add(card);
     }
 
     // verschachtelte Treffer entfernen: nur die äußerste Karte behalten
