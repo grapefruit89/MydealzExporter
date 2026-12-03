@@ -59,6 +59,10 @@ MDEAdblock.refresh();
 ## Erkennung
 
 - **Ad-Slots:** `[id^="native-ad-"]`, `[id^="ad-"]`, `[data-google-query-id]`
+- **Promo-/Widget-Kästen:** `#exploreMoreRelatedWidget`,
+  `#exploreMoreTopWidgetPortal`, `[id$="WidgetPortal"]`, `#thread-inject`
+  (z. B. „Beste Auswahl", Newsletter, Merchants) — konfigurierbar über
+  `promoSelectors`.
 - **Label-Karten:** Elemente, deren Text exakt „Anzeige/Gesponsert/Werbung/
   Sponsored" ist → vom Label nach oben zur nächsten Karte
   (Priorität: `.listLayout-box` → `.slot` → `.thread--type-list` →

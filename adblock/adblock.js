@@ -46,6 +46,13 @@
     minWidth: 100,
     minHeight: 60,
     maxLabelDepth: 8,
+    // Promo-/Widget-Kaesten (keine klassischen Ad-Slots, aber Werbeplaetze)
+    promoSelectors: [
+      '#exploreMoreRelatedWidget',
+      '#exploreMoreTopWidgetPortal',
+      '[id$="WidgetPortal"]',
+      '#thread-inject'
+    ],
     // Keine Ads, aber Blend-Overlays: mydealz' NSFW-Blur über Bildern entfernen.
     cleanupSelectors: ['[class*="imgFrame-overlay--nsfw"]'],
     observe: true,
@@ -89,6 +96,11 @@
       for (const el of root.querySelectorAll(sel)) {
         found.add(cardFor(el) || el);
       }
+    }
+
+    // 1b) Promo-/Widget-Kaesten markieren (Beste Auswahl, Newsletter, Merchants, …)
+    for (const sel of cfg.promoSelectors) {
+      for (const el of root.querySelectorAll(sel)) found.add(el);
     }
 
     // 2) "Anzeige"-Labels → ganze Karte (auch kleine/leere Slots)
