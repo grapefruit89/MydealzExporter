@@ -82,6 +82,12 @@ MDEAdblock.config({ cleanupSelectors: [] });  // Blur-Entfernung abschalten
 MDEAdblock.reset(); MDEAdblock.refresh();
 ```
 
+## Ausschlüsse
+
+`excludeSelectors` nimmt redaktionelle/interne Widgets von der Ad-Erkennung
+aus. Default: `[data-t="internalLinking"]`, `.internalLinking` (z. B.
+„Beste Auswahl"-Empfehlungen, die kein Ad sind).
+
 ## Modi
 
 - `hide` (Standard): `display:none !important`

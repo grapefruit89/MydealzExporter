@@ -60,6 +60,8 @@
     ],
     // Keine Ads, aber Blend-Overlays: mydealz' NSFW-Blur über Bildern entfernen.
     cleanupSelectors: ['[class*="imgFrame-overlay--nsfw"]'],
+    // Redaktionelle/interne Widgets, die NICHT als Werbung gelten.
+    excludeSelectors: ['[data-t="internalLinking"]', '.internalLinking'],
     observe: true,
     debounce: 300
   };
@@ -121,9 +123,13 @@
       if (card) found.add(card);
     }
 
-    // verschachtelte Treffer entfernen: nur die äußerste Karte behalten
+    // verschachtelte Treffer entfernen: nur die äußerste Karte behalten;
+    // redaktionelle Widgets (internalLinking) ausnehmen.
+    const ex = cfg.excludeSelectors || [];
     const list = [...found];
-    return list.filter(el => !list.some(other => other !== el && other.contains(el)));
+    return list
+      .filter(el => !ex.some(sel => el.matches && el.matches(sel) || (el.querySelector && el.querySelector(sel))))
+      .filter(el => !list.some(other => other !== el && other.contains(el)));
   }
 
   function apply(el) {
