@@ -365,30 +365,7 @@ const GQL = {
     return result;
   },
 
-  /* Button-Vorschau: commentCount = Roots+Replies. */
-  async fetchCommentMeta(threadId) {
-    const res = await fetchWithRetry('/graphql', {
-      method: 'POST',
-      headers: this.headers,
-      body: JSON.stringify({
-        query: `query($threadId: IDFilter!, $commentFilter: CommentFilter!) {
-                  thread(threadId: $threadId) { commentCount }
-                  comments(filter: $commentFilter, limit: 20, page: 1) {
-                    pagination { count last }
-                  }
-                }`,
-        variables: { threadId: { eq: threadId }, commentFilter: { threadId: { eq: threadId } } }
-      })
-    }, null, true, true);
-    const d = (await res.json())?.data;
-    const p = d?.comments?.pagination;
-    if (!p) throw new Error('Keine Pagination-Antwort');
-    return {
-      totalCount:    typeof d?.thread?.commentCount === 'number' ? d.thread.commentCount : (p?.count || 0),
-      topLevelCount: p?.count || 0,
-      last:          p?.last || 1
-    };
-  },
+  /* Button-Vorschau: Kommentaranzahl erst nach Klick (kein Auto-Fetch beim Laden). */
 
   /* Seitenausfall ⇒ Partial-Export. */
   async fetchTopLevel(threadId, onProgress) {
@@ -651,29 +628,6 @@ function extractMetadata() {
   };
 }
 
-/* ── Button-Vorschau: Kommentaranzahl schon beim Laden anzeigen ── */
-let _commentMeta = null;
-
-/* Einheitliches Label für alle Zustände des Buttons — kein „1 Seiten" */
-function formatCommentButtonLabel(meta) {
-  if (!meta) return 'Export & Analyse';
-  const count = meta.totalCount ?? meta.count ?? 0;
-  return meta.last > 1 ? `${count} Komm. · ${meta.last} Seiten` : `${count} Komm.`;
-}
-
-async function refreshCommentMeta() {
-  const threadId = getThreadId();
-  if (!threadId) return;
-  const lbl = () => document.getElementById('mde-ai-label');
-  try {
-    const meta = await GQL.fetchCommentMeta(threadId);
-    _commentMeta = meta;
-    if (meta && lbl()) lbl().textContent = formatCommentButtonLabel(meta);
-  } catch (err) {
-    log.debug('Kommentar-Meta nicht verfügbar — Button bleibt im Default', err);
-  }
-}
-
 /* ── Antworten ausklappen: DOM-Klick auf die echten Buttons ──
    Kein eigener GraphQL-Render; nur data-t="moreReplies"-Hooks bedienen und zählen. */
 let _expanding = false;
@@ -720,7 +674,6 @@ async function collectExport(threadId, onProgress) {
   if (!threadId) throw new Error('Kein Thread');
   const meta = extractMetadata();
   const { comments, stats, incomplete } = await GQL.fetchAll(threadId, onProgress, meta);
-  if (_commentMeta?.totalCount) meta.commentCount = _commentMeta.totalCount;
   Object.assign(stats, annotateAuthors(comments, meta));
   const jsonString = serializeColumnar(meta, stats, comments);
   return { meta, comments, stats, incomplete, jsonString };
@@ -894,8 +847,7 @@ function injectButton() {
       _collectBusy = false;
       btn.style.opacity = '1';
       btn.style.cursor = 'pointer';
-      const reset = formatCommentButtonLabel(_commentMeta);
-      setTimeout(() => { lbl().textContent = reset; btn.style.background = '#16A34A'; }, 4000);
+      setTimeout(() => { lbl().textContent = 'Export & Analyse'; btn.style.background = '#16A34A'; }, 4000);
     }
   });
 
@@ -978,8 +930,7 @@ function injectButton() {
   wrap.appendChild(btn);
   document.body.appendChild(wrap);
   try { wrap.showPopover(); } catch (_) {}
-  refreshCommentMeta();
-  setTimeout(() => { try { refreshExpandLabel(); } catch {} }, 1200);
+  // Kein Auto-Fetch / keine Auto-Schaltung beim Laden: Alles erst auf Klick.
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectButton);
@@ -990,7 +941,6 @@ new MutationObserver(() => {
   if (location.href !== _lastUrl) {
     _lastUrl = location.href;
     closeDashboardModal();            // altes Overlay gehört zum alten Deal
-    setTimeout(injectButton, 800);
-    setTimeout(refreshCommentMeta, 900);
+    setTimeout(injectButton, 800);    // nur Button neu injizieren, kein Auto-Fetch
   }
 }).observe(document.documentElement, { childList: true, subtree: true });
