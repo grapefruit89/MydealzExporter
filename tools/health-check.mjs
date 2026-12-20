@@ -8,7 +8,8 @@
  * 3. Listing-AJAX & Vue3-Payloads (/deals?ajax=true, ThreadMainListItemNormalizer)
  * 4. East-West-Gegenüberstellung (DOM-Extraktion vs. GraphQL-Datenabgleich)
  * 
- * Nutzt automatisch den offenen Chrome-Debug-Port (127.0.0.1:9222), um Cloudflare-
+ * Nutzt automatisch den offenen Chrome-Debug-Port (127.0.0.1:9333, via MDE_CDP_URL
+ * überschreibbar), um Cloudflare-
  * blockierte Abfragen authentifiziert im Browser-Kontext durchzuführen.
  * 
  * Aufruf:
@@ -29,6 +30,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const isOffline = process.argv.includes('--offline');
 const customThreadArg = process.argv.find((arg, i) => i > 1 && !arg.startsWith('--') && !process.argv[i-1].startsWith('--'));
 const TEST_THREAD_ID = Number(customThreadArg) || 2867793;
+const CDP_URL = process.env.MDE_CDP_URL || 'http://127.0.0.1:9333';
 
 const C = {
   reset: '\x1b[0m',
@@ -143,7 +145,7 @@ console.log(`\n${C.bold}2. Live-GraphQL Schema & Endpoint (/graphql)${C.reset}`)
 // CDP Helper
 async function getChromePage() {
   try {
-    const res = await fetch('http://127.0.0.1:9222/json/list');
+    const res = await fetch(`${CDP_URL}/json/list`);
     if (!res.ok) return null;
     const targets = await res.json();
     const pages = targets.filter(t => t.type === 'page');
@@ -196,7 +198,7 @@ let gqlData = null;
 let domData = null;
 
 if (chromePage) {
-  pass(`Debug-Browser auf Port 9222 erkannt`, chromePage.title?.slice(0, 45));
+  pass(`Debug-Browser auf ${CDP_URL} erkannt`, chromePage.title?.slice(0, 45));
 
   // 2.1 GraphQL über authentifizierte Browser-Session
   const gqlProbeCode = `
@@ -311,7 +313,7 @@ if (chromePage) {
   } catch {}
 
 } else {
-  console.log(`  ${C.yellow}⚠ Kein Chrome Debug-Browser auf 127.0.0.1:9222 erreichbar. Live-Probe übersprungen.${C.reset}`);
+  console.log(`  ${C.yellow}⚠ Kein Chrome Debug-Browser auf ${CDP_URL} erreichbar. Live-Probe übersprungen.${C.reset}`);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -329,18 +331,32 @@ try {
   if (ajaxRes.status === 200) {
     const ajaxJson = await ajaxRes.json();
     const content = ajaxJson.data?.content || '';
-    const vue3Count = (content.match(/data-vue3=/g) || []).length;
+
+    // Aktuelle mydealz-Antwort liefert data-vue3-Payloads (teils ohne <article>);
+    // Thread-IDs stehen in ThreadMainListItemNormalizer.props.thread.threadId.
+    const payloads = [];
+    const re = /\bdata-vue3=(['"])([\s\S]*?)\1/g;
+    let m;
+    while ((m = re.exec(content))) {
+      const raw = m[2]
+        .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&');
+      try { payloads.push(JSON.parse(raw)); } catch { /* defektes Payload überspringen */ }
+    }
+    const threadIds = payloads
+      .filter(d => d?.name === 'ThreadMainListItemNormalizer' && d?.props?.thread?.threadId != null)
+      .map(d => String(d.props.thread.threadId))
+      .filter(id => /^\d+$/.test(id));
     const articleCount = (content.match(/article id="thread_/g) || []).length;
 
-    if (articleCount > 0 && vue3Count > 0) {
-      pass(`AJAX-Nachladen funktioniert (${articleCount} Artikel, ${vue3Count} Payloads)`);
-      if (content.includes('ThreadMainListItemNormalizer')) {
+    if (threadIds.length > 0 && payloads.length > 0) {
+      pass(`AJAX-Nachladen funktioniert (${threadIds.length} Threads, ${payloads.length} data-vue3-Payloads${articleCount ? `, ${articleCount} Artikel` : ''})`);
+      if (payloads.some(d => d?.name === 'ThreadMainListItemNormalizer')) {
         pass('ThreadMainListItemNormalizer Payload vorhanden');
       } else {
         fail('ThreadMainListItemNormalizer fehlt im AJAX Content');
       }
     } else {
-      fail('Keine Artikel oder Payloads im AJAX Content');
+      fail('Keine auflösbaren Thread-IDs in data-vue3-Payloads');
     }
   } else {
     fail(`Listing-AJAX antwortet mit HTTP ${ajaxRes.status}`);

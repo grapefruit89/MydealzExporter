@@ -327,11 +327,28 @@ async function getDealsWithCache(ids, onProgress) {
   return deals;
 }
 
-/* ── Thread-IDs aus DOM-Artikeln ── */
+/* ── Thread-IDs aus DOM-Artikeln + data-vue3-Payloads ──
+   Reihenfolge: sichtbare Artikel zuerst; data-vue3 fängt den Zustand vor/
+   ohne Vue-Hydration ab (Live-HTML enthält teils nur die Vue3-Platzhalter). */
 function getThreadIds() {
-  return [...document.querySelectorAll('article[id^="thread_"]')]
-    .map(el => el.id.replace('thread_', ''))
-    .filter(id => /^\d+$/.test(id));
+  const ids = [];
+  const seen = new Set();
+  const add = id => {
+    const s = String(id || '');
+    if (!/^\d+$/.test(s) || seen.has(s)) return;
+    seen.add(s);
+    ids.push(s);
+  };
+  for (const el of document.querySelectorAll('article[id^="thread_"]')) {
+    add(el.id.replace('thread_', ''));
+  }
+  for (const el of document.querySelectorAll('[data-vue3]')) {
+    try {
+      const data = JSON.parse(el.getAttribute('data-vue3'));
+      add(data?.props?.thread?.threadId);
+    } catch { /* defektes Payload überspringen */ }
+  }
+  return ids;
 }
 
 /* ── Multi-Page: zusätzliche Seiten via AJAX-Endpoint ──
@@ -349,20 +366,35 @@ const EXTRA_PAGE_PAUSE_MS = 700;
    auch `link`/`linkHost` (der echte Händler-Link, serverseitig gecloakt). */
 function parseVue3Threads(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  const out = [];
+  const threads = new Map();
+  const cardLinks = new Map();
+  const linkPrefix = currentPlatform().routes?.visitThreadPrefix || '';
+
   for (const el of doc.querySelectorAll('[data-vue3]')) {
     try {
       const data = JSON.parse(el.getAttribute('data-vue3'));
       const t = data?.props?.thread;
       if (t?.threadId && /^\d+$/.test(String(t.threadId))) {
         const id = String(t.threadId);
-        const linkPrefix = currentPlatform().routes?.visitThreadPrefix || '';
-        const link = /^https?:\/\//.test(t.link || '')
-          ? t.link
-          : `${location.origin}${linkPrefix}${id}`;   // kanonischer outbound-Pfad aus Profil
-        out.push({ id, link, linkHost: t.linkHost || null });
+        threads.set(id, { id, link: t.link || null, linkHost: t.linkHost || null });
+      } else if (data?.props?.threadId && data?.props?.link) {
+        const id = String(data.props.threadId);
+        if (/^\d+$/.test(id)) cardLinks.set(id, String(data.props.link));
       }
     } catch { /* defektes Payload überspringen */ }
+  }
+
+  const out = [];
+  for (const t of threads.values()) {
+    let link = t.link;
+    if (!link && cardLinks.has(t.id)) {
+      const raw = cardLinks.get(t.id);
+      link = /^https?:\/\//.test(raw)
+        ? raw
+        : (raw.startsWith('/') ? `${location.origin}${raw}` : null);
+    }
+    if (!link) link = `${location.origin}${linkPrefix}${t.id}`;
+    out.push({ id: t.id, link, linkHost: t.linkHost || null });
   }
   return out;
 }

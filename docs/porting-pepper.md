@@ -81,7 +81,7 @@ Nach dem Live-Check eine eigene Datei anlegen, z. B. `content/platforms/example.
       group: '/(?:gruppe|group)/([^/]+)',
       detailId: '(?:deals|bons-plans)/[a-zA-Z0-9-]+-(\\d+)',
       visit: '/visit/',
-      visitThreadPrefix: '/visit/threadmain/',
+      visitThreadPrefix: '/visit/threadmain/',   // Fallback; Live-Card-Link hat Vorrang
       dealPrefix: '/deals/',
       defaultTopic: 'deals'
     },
@@ -112,7 +112,8 @@ leere Routen/Parameter/CDN) — kein fertiges Länderprofil.
 
 1. **Fork anlegen** und `manifest.json` auf die Ziel-Domain begrenzen; Plugin-Datei in
    beiden Content-Script-Einträgen vor `content/shared.js` eintragen.
-2. **Listing prüfen (eingeloggt):** Enthält die Seite `article[id^="thread_"]`? Funktionieren
+2. **Listing prüfen (eingeloggt):** Enthält die Seite `article[id^="thread_"]` oder
+   `data-vue3`-Payloads mit `ThreadMainListItemNormalizer.props.thread.threadId`? Funktionieren
    Widget, Deals und `+2 Seiten` mit den Profil-Parametern (`page`, `ajax`, `layout`)?
 3. **GraphQL prüfen:** Request an `/graphql` mit `thread(threadId: { eq })` und
    Kommentar-/Reply-Feldern — HTTP 200 mit echten Daten? Batch-Größe (10er) und Pausen beibehalten.

@@ -245,3 +245,10 @@ Formel: `1 - price / nextBestPrice`.
     denselben Link bereits fertig.
 *   **Zähler-Falle:** `thread.commentCount` = Top-Level **plus** Replies (23), während
     `comments.pagination.count` nur die Top-Level zählt (9).
+
+### Live-Drift Listing-DOM (Stand: 2026-12-20)
+
+*   **Keine `<article>`-Tags im Roh-HTML:** `https://www.mydealz.de/deals` (HTTP 200) enthält keine `article[id^="thread_"]`-Tags. Die 30 Threads stecken in `data-vue3`-Payloads (`ThreadMainListItemNormalizer.props.thread`); `<article>`-Karten entstehen erst im hydrierten Vue-DOM.
+*   **AJAX-Folgeseite:** `https://www.mydealz.de/deals?page=2&ajax=true&layout=horizontal` liefert HTTP 200 JSON mit 66 `data-vue3`-Payloads (30 `ThreadMainListItemNormalizer`, 30 `ThreadListCardDeal`). `content/listing.js` liest Thread-IDs daher aus sichtbaren Artikeln **und** als Fallback aus `data-vue3`.
+*   **Payload-Felder:** `ThreadMainListItemNormalizer.props.thread` enthält `threadId`, `titleSlug`, `title`, `price`, `nextBestPrice`, `shareableLink`, `linkHost`, `commentCount`, `temperature`, `mainImage`, aber **kein** `link`/`url`/`description`/`displayPrice`. Der Outbound-Link liegt in `ThreadListCardDeal.props.link` (`https://www.mydealz.de/visit/dealshot/<id>`); beide Visit-Pfade (`/visit/threadmain/<id>`, `/visit/dealshot/<id>`) antworten mit 302 auf die Deal-Seite.
+*   **Detailseite:** Roh-HTML enthält `<main id="main" data-t="page" data-t-d='{"threadId":<id>}'>`; `getThreadId()` funktioniert über `data-t-d`.
