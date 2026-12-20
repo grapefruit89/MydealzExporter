@@ -195,9 +195,11 @@ function htmlToMarkdown(html) {
 /* ── Bild-URL aufbauen ── */
 function buildImageUrl(mainImage) {
   if (!mainImage?.uid || !mainImage?.path) return null;
+  const origin = String(currentPlatform().media?.staticOrigin || '').replace(/\/$/, '');
+  if (!origin) return null;
   const uidClean = String(mainImage.uid).replace(/\.raw$/, '');
-  // Format: https://static.mydealz.de/{path}/{uidClean}/re/1024x1024/qt/60/{uidClean}.jpg
-  return `https://static.mydealz.de/${mainImage.path}/${uidClean}/re/1024x1024/qt/60/${uidClean}.jpg`;
+  // Format: {staticOrigin}/{path}/{uidClean}/re/1024x1024/qt/60/{uidClean}.jpg
+  return `${origin}/${mainImage.path}/${uidClean}/re/1024x1024/qt/60/${uidClean}.jpg`;
 }
 
 /* ── GQL Batch-Anfrage mit Chunking (10er-Batches per Alias) ── */
@@ -219,7 +221,7 @@ async function fetchThreadsBatch(ids, onProgress) {
       .map(id => `t${id}: thread(threadId: { eq: ${id} }) { ${THREAD_FIELDS} }`)
       .join('\n');
 
-    const res = await fetchWithRetry('/graphql', {
+    const res = await fetchWithRetry(gqlEndpoint(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -248,7 +250,7 @@ async function fetchThreadsBatch(ids, onProgress) {
         id,
 
         // Identifikation
-        url:            d.url || `https://www.mydealz.de/deals/${id}`,
+        url:            d.url || `${location.origin}${currentPlatform().routes?.dealPrefix || '/'}${id}`,
         shareLink:      d.shareableLink || '',
 
         // Inhalt
@@ -354,9 +356,10 @@ function parseVue3Threads(html) {
       const t = data?.props?.thread;
       if (t?.threadId && /^\d+$/.test(String(t.threadId))) {
         const id = String(t.threadId);
+        const linkPrefix = currentPlatform().routes?.visitThreadPrefix || '';
         const link = /^https?:\/\//.test(t.link || '')
           ? t.link
-          : `${location.origin}/visit/threadmain/${id}`;   // kanonischer outbound-Pfad
+          : `${location.origin}${linkPrefix}${id}`;   // kanonischer outbound-Pfad aus Profil
         out.push({ id, link, linkHost: t.linkHost || null });
       }
     } catch { /* defektes Payload überspringen */ }
@@ -374,12 +377,13 @@ function indexOutboundFromDom() {
 }
 
 async function fetchExtraPageIds(pageNum, onProgress) {
+  const params = currentPlatform().params || {};
   const sp = new URLSearchParams(window.location.search);
-  sp.delete('ajax');
-  sp.delete('layout');
-  sp.set('page', String(pageNum));
-  sp.set('ajax', 'true');
-  sp.set('layout', 'horizontal');
+  if (params.ajax) sp.delete(params.ajax);
+  if (params.layout) sp.delete(params.layout);
+  if (params.page) sp.set(params.page, String(pageNum));
+  if (params.ajax) sp.set(params.ajax, 'true');
+  if (params.layout) sp.set(params.layout, params.layoutValue || 'horizontal');
 
   const res = await fetchWithRetry(window.location.pathname + '?' + sp.toString(), {
     headers: { 'x-requested-with': 'XMLHttpRequest' }
@@ -402,7 +406,8 @@ async function collectAllIds(onProgress) {
   const visible = getThreadIds();
   const all   = [...new Set(visible)];
   const sp    = new URLSearchParams(window.location.search);
-  const pageFrom = parseInt(sp.get('page') || '1', 10) || 1;
+  const pageParam = currentPlatform().params?.page || 'page';
+  const pageFrom = parseInt(sp.get(pageParam) || '1', 10) || 1;
   let pageTo = pageFrom;
 
   for (let i = 1; i <= MAX_EXTRA_PAGES; i++) {
@@ -435,16 +440,16 @@ const DEAL_COLUMNS = [
 const DEAL_COLUMN_GUIDE = {
   id: 'Thread-/Deal-ID',
   error: 'Fehlertext bei nicht gefundenem Deal, sonst null',
-  url: 'Deal-URL auf mydealz',
+  url: 'Deal-URL',
   shareLink: 'Share-Link',
   title: 'Deal-Titel',
   description: 'Beschreibung als Plaintext',
   descriptionHtml: 'Beschreibung als HTML',
   links: 'Links der Beschreibung als [[text, url], ...]',
-  price: 'Numerischer Preis in Euro',
+  price: 'Numerischer Preis (Plattformwährung)',
   displayPrice: 'Formatierter Preis',
-  originalPrice: 'UVP/Vergleichspreis in Euro',
-  priceOff: 'Rabattbetrag in Euro',
+  originalPrice: 'UVP/Vergleichspreis (Plattformwährung)',
+  priceOff: 'Rabattbetrag (Plattformwährung)',
   discountPct: 'Rabatt in Prozent',
   temperature: 'Deal-Temperatur',
   commentCount: 'Kommentaranzahl',
@@ -504,8 +509,9 @@ function serializeDealsColumnar(meta, deals) {
    bilderfreie Beschreibung und ein Trenner. */
 function buildListMarkdown(exportObj) {
   const { _meta, deals } = exportObj;
+  const platform = currentPlatform();
   const lines = [
-    `# MyDealz Export: ${_meta.query ? `Suche "${_meta.query}"` : 'Deals'}`,
+    `# ${platform.displayName || platform.label} Export: ${_meta.query ? `Suche "${_meta.query}"` : 'Deals'}`,
     `- **Datum:** ${_meta.exportedAt}`,
     `- **Quelle:** ${_meta.source}`,
     `- **Gefundene Deals:** ${_meta.dealCount}`,
@@ -524,12 +530,11 @@ function buildListMarkdown(exportObj) {
 
     if (d.id != null) lines.push(`- **Deal-ID:** ${d.id}`);
 
-    // Preis: "549,00 €" oder "549,00 € (UVP: ~~899,00 €~~ · -39%)"
-    const eur = n => `${Number(n).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-    const basePrice = d.displayPrice || (d.price != null ? eur(d.price) : null);
+    // Preis: formatiert mit Locale/Währung aus dem Plattform-Profil
+    const basePrice = d.displayPrice || (d.price != null ? formatPrice(d.price) : null);
     if (basePrice) {
       const uvp = d.originalPrice != null
-        ? ` (UVP: ~~${eur(d.originalPrice)}~~${d.discountPct != null ? ` · -${d.discountPct}%` : ''})`
+        ? ` (UVP: ~~${formatPrice(d.originalPrice)}~~${d.discountPct != null ? ` · -${d.discountPct}%` : ''})`
         : '';
       lines.push(`- **Preis:** ${basePrice}${uvp}`);
     }
@@ -538,7 +543,7 @@ function buildListMarkdown(exportObj) {
     if (d.voucherCode) lines.push(`- **Gutscheincode:** ${d.voucherCode}`);
 
     if (d.shippingFree) lines.push('- **Versand:** Kostenlos');
-    else if (d.shipping != null) lines.push(`- **Versand:** ${d.shipping} €`);
+    else if (d.shipping != null) lines.push(`- **Versand:** ${formatPrice(d.shipping)}`);
 
     if (d.temperature != null) {
       const level = d.temperatureLevel ? ` (${d.temperatureLevel})` : '';
@@ -548,7 +553,7 @@ function buildListMarkdown(exportObj) {
     if (d.group) lines.push(`- **Gruppe:** ${d.group}`);
     if (d.author) lines.push(`- **Ersteller:** @${d.author}`);
     lines.push(d.isExpired ? '- **Status:** ❌ Abgelaufen' : '- **Status:** ✅ Aktiv');
-    lines.push(`- **Deal-Link:** ${d.url || `https://www.mydealz.de/deals/${d.id}`}`);
+    lines.push(`- **Deal-Link:** ${d.url || `${location.origin}${platform.routes?.dealPrefix || '/'}${d.id}`}`);
 
     const merchantLink = d.outboundLink || d.shareLink;
     if (merchantLink) lines.push(`- **Händler-Link:** ${merchantLink}`);
@@ -660,7 +665,7 @@ function createWidget() {
           lbl().textContent = '⚠ Keine Deals';
           return;
         }
-        const p = new URLSearchParams(window.location.search).get('page');
+        const p = new URLSearchParams(window.location.search).get(currentPlatform().params?.page || 'page');
         pageFrom = pageTo = parseInt(p || '1', 10) || 1;
       }
 
@@ -673,14 +678,17 @@ function createWidget() {
         if (ob) { deal.outboundLink = ob.link; deal.outboundHost = ob.linkHost; }
       }
 
+      const platform = currentPlatform();
+      const params = platform.params || {};
       const sp = new URLSearchParams(window.location.search);
-      const query = sp.get('q') || null;
+      const query = (params.search ? sp.get(params.search) : null) || null;
 
-      // mydealz-eigene Filter (Preis, Temperatur, Gruppe …) mitprotokollieren —
+      // Native Seitenfilter (Preis, Temperatur, Gruppe …) mitprotokollieren —
       // gelten automatisch auch für die AJAX-Extraseiten
       const filters = {};
+      const reserved = new Set(params.reserved || []);
       for (const [k, v] of sp) {
-        if (!['ajax', 'layout', 'page'].includes(k)) filters[k] = v;
+        if (!reserved.has(k)) filters[k] = v;
       }
 
       const exportObj = {
@@ -700,15 +708,14 @@ function createWidget() {
          Gruppe → Fallback "deals". clean() = lowercase kebab-case, Umlaute
          ausgeschrieben, auf 35 Zeichen gekappt — lesbar und dateisystemtauglich. */
       const today = new Date().toISOString().slice(0, 10);
-      const clean = s => String(s || '').toLowerCase()
-        .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 35);
-      const groupMatch = location.pathname.match(/\/(?:gruppe|group)\/([^/]+)/);
-      const topic = query ? clean(query)
-        : groupMatch ? clean(decodeURIComponent(groupMatch[1]))
-        : 'deals';
+      const groupPattern = platform.routes?.group;
+      const groupMatch = groupPattern ? location.pathname.match(new RegExp(groupPattern)) : null;
+      const defaultTopic = platform.routes?.defaultTopic || 'deals';
+      const topic = query ? slugify(query, 35, defaultTopic)
+        : groupMatch ? slugify(decodeURIComponent(groupMatch[1]), 35, defaultTopic)
+        : defaultTopic;
       const pageSuffix = pageFrom === pageTo ? '' : `_p${pageFrom}-p${pageTo}`;
-      const baseName = `${today}_mydealz-${topic}${pageSuffix}`;
+      const baseName = `${today}_${platform.fileSlug}-${topic}${pageSuffix}`;
 
       if (format === 'json') {
         const jsonString = serializeDealsColumnar(exportObj._meta, deals);
@@ -757,11 +764,10 @@ function createWidget() {
    /highlights*, /gutscheine* und alle Detailseiten bleiben ohne Widget. */
 function isListingPage() {
   const p = window.location.pathname;
-  return (
-    p.startsWith('/search') ||
-    p.startsWith('/gruppe/') ||
-    p.startsWith('/group/')
-  );
+  const patterns = currentPlatform().routes?.listing || [];
+  return patterns.some(src => {
+    try { return new RegExp(src).test(p); } catch { return false; }
+  });
 }
 
 /* ── Initialisierung (mit SPA-Support) ── */

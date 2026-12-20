@@ -13,6 +13,25 @@ Eine Chrome-Extension (Manifest V3, Vanilla JS) für [mydealz.de](https://www.my
 
 ---
 
+## Kompatibilität
+
+Aktiv gepflegt wird **mydealz.de**. Die Plattform-Annahmen (Routen, Locale/Währung, CDN-Host, GraphQL-Endpoint, Dateiname) liegen in einem kleinen Plugin unter `content/platforms/`; der Core bleibt domainfrei. Weitere Pepper-/Atolls-Domains sind als Plugin ergänzbar:
+
+| Land | Domain | Status im Projekt |
+|---|---|---|
+| Deutschland | [mydealz.de](https://www.mydealz.de) | aktiv gepflegt (`content/platforms/mydealz.js`) |
+| Österreich | [preisjaeger.at](https://www.preisjaeger.at) | gleiche Engine + `/graphql` verifiziert (2026-09-11), kein Plugin |
+| UK | [hotukdeals.com](https://www.hotukdeals.com) | gleiche Engine + `/graphql` verifiziert, kein Plugin |
+| Frankreich | [dealabs.com](https://www.dealabs.com) | gleiche Engine + `/graphql` verifiziert, kein Plugin |
+| Polen | [pepper.pl](https://www.pepper.pl) | gleiche Engine + `/graphql` verifiziert, kein Plugin |
+| Niederlande | [nl.pepper.com](https://nl.pepper.com) | gleiche Engine + `/graphql` verifiziert, kein Plugin |
+| Spanien | [chollometro.com](https://www.chollometro.com) | gleiche Engine + `/graphql` verifiziert, kein Plugin |
+| Schweden | [pepperdeals.se](https://www.pepperdeals.se) | gleiche Engine + `/graphql` verifiziert, kein Plugin |
+
+Wie ein Fork eine Ziel-Domain als Plugin ergänzt (inklusive Live-Checkliste und Plattformunterschiede), steht in [`docs/porting-pepper.md`](docs/porting-pepper.md).
+
+---
+
 ## Die drei Use-Cases
 
 Die Extension ist bewusst auf genau drei Produkte eingefroren (siehe `docs/review_grok.md` §11):
@@ -197,6 +216,9 @@ MydealzExporter/
 ├── manifest.json
 ├── service-worker.js
 ├── content/
+│   ├── platforms/
+│   │   ├── registry.js
+│   │   └── mydealz.js
 │   ├── shared.js
 │   ├── content.js
 │   └── listing.js
@@ -209,16 +231,20 @@ MydealzExporter/
 │   ├── popup.html
 │   └── icon16.png · icon48.png · icon128.png
 ├── docs/
-│   └── data_insights.md · review_grok.md · AI-AGENTS-CLI.md
+│   ├── data_insights.md · review_grok.md · AI-AGENTS-CLI.md
+│   └── porting-pepper.md
 └── tools/
     ├── health-check.mjs
+    ├── platform-check.mjs
     ├── repo-map-check.mjs
     └── deal-schema-map.json
 ```
 
 | Pfad | Rolle |
 |---|---|
-| `content/shared.js` | Gemeinsamer Bootstrap: Link-Extraktion, `fetchWithRetry`, `getCsrf`, `downloadFile`, `commentScore`; wird per Manifest vor `content.js`/`listing.js` geladen |
+| `content/platforms/registry.js` | Domainfreie `PlatformRegistry` (`register`/`get`/`current`/`listHosts`) mit Host-Normalisierung und Minimal-Fallback |
+| `content/platforms/mydealz.js` | Plattform-Plugin `mydealz.de`: Routen, Locale/Währung, Query-/AJAX-Parameter, GraphQL-Endpoint, CDN-Host |
+| `content/shared.js` | Gemeinsamer Bootstrap: Hilfsfunktionen für Links, Retry, CSRF, Download, Score sowie Preis-/Slug-Formatierung; wird per Manifest nach den Plattform-Plugins und vor `content.js`/`listing.js` geladen |
 | `content/content.js` | UC2: GraphQL-Kommentar-Walker, Reply-Ausklappen, In-Page-Widget und `<dialog>`-Rahmen |
 | `content/listing.js` | UC1: Listing-Widget, GraphQL-Chunking, AJAX-Folgeseiten, Markdown |
 | `adblock/adblock.js` · `adblock/rules.json` | UC3: Adblock/Tracking-Block (DOM-Hide + `declarativeNetRequest`) |
@@ -227,11 +253,12 @@ MydealzExporter/
 | `ui/popup.html` | Popup zum Setzen des KI-API-Keys (lädt `ui/dashboard.js`, kein eigenes `popup.js`) |
 | `ui/icon16.png` · `icon48.png` · `icon128.png` | Icon-Satz für Manifest, Action und Cockpit-Header |
 | `tools/health-check.mjs` | Health-Check: Code-/Manifest-Gates, Script-Auflösung, GraphQL-/DOM-Drift (`--offline` nur statisch) |
+| `tools/platform-check.mjs` | Offline-Check der Registry-/Plugin-Schicht (mydealz-Profil, Formatierer, Fallback) |
 | `tools/repo-map-check.mjs` | Budget-Gate: AGENTS.md ≤ 70 und map.md ≤ 100 Zeilen, Module 15–40 KiB, `shared.js`-Reihenfolge, `adblock/rules.json` |
 | `tools/deal-schema-map.json` | Soll-Feldliste (16 Felder) für Drift-Checks |
 | `service-worker.js` | Einziger Service Worker: nimmt den Export-Payload entgegen und legt ihn in `chrome.storage.session` ab |
 | `manifest.json` | Permissions, Content-Script-Matches, Service Worker, Popup, Icons |
-| `docs/` | Dokumentations-Verzeichnis (`data_insights.md`, `review_grok.md`, `AI-AGENTS-CLI.md`) |
+| `docs/` | Dokumentations-Verzeichnis (`data_insights.md`, `review_grok.md`, `AI-AGENTS-CLI.md`, `porting-pepper.md`) |
 
 Das Wurzelverzeichnis enthält strikt die Einstiege (`README.md`, `AGENTS.md`, `map.md`, `CLAUDE.md`, `GEMINI.md`, `manifest.json`, `service-worker.js`). Vertiefende Doku wohnt in `docs/`. Die fünf Kern-Verzeichnisse lauten `content/`, `adblock/`, `ui/`, `tools/` und `docs/`.
 
@@ -241,9 +268,9 @@ Das Wurzelverzeichnis enthält strikt die Einstiege (`README.md`, `AGENTS.md`, `
 
 ### Tiefe Module statt Dateizoo `[anchor:deep-modules]`
 
-Jede Content-/UI-JS-Datei liegt zwischen **15 und 40 KiB** (≈300–800 Zeilen). Das ist keine Ästhetik, sondern eine Kostenrechnung: eine Datei unter 5 KiB erzeugt beim Lesen, Patchen und Testen jeweils einen eigenen Tool-Call samt Kontext-Hop, ohne selbst Verhalten zu tragen — ein *Shallow Module*.
+Jede Content-/UI-JS-Datei liegt zwischen **15 und 40 KiB** (≈300–800 Zeilen). Das ist keine Ästhetik, sondern eine Kostenrechnung: eine Datei unter 5 KiB erzeugt beim Lesen, Patchen und Testen jeweils einen eigenen Tool-Call samt Kontext-Hop, ohne selbst Verhalten zu tragen — ein *Shallow Module*. Ausgenommen sind der gemeinsame Bootstrap `content/shared.js` und die bewusst kleinen Plattform-Plugins unter `content/platforms/` (beide ≤ 40 KiB ohne Untergrenze).
 
-Zero-Build heißt: Content-Scripts können keine ES-Module importieren. Der gemeinsame Bootstrap (Link-Extraktion, `fetchWithRetry`, `getCsrf`, `downloadFile`, `commentScore`) liegt deshalb **einmal** in `content/shared.js`; `manifest.json` lädt ihn vor `content/content.js` und `content/listing.js` in dieselbe isolated world. `tools/repo-map-check.mjs` prüft diese Ladereihenfolge, die 15–40-KiB-Grenze, `adblock/rules.json` und die Zeilenbudgets.
+Zero-Build heißt: Content-Scripts können keine ES-Module importieren. Der gemeinsame Bootstrap (Link-Extraktion, `fetchWithRetry`, `getCsrf`, `downloadFile`, `commentScore`, Preis-/Slug-Formatierung) liegt deshalb **einmal** in `content/shared.js`; `manifest.json` lädt zuerst `content/platforms/registry.js` und die Plattform-Plugins, dann `content/shared.js` und zuletzt `content/content.js` bzw. `content/listing.js` in dieselbe isolated world. `tools/repo-map-check.mjs` prüft diese Ladereihenfolge, die 15–40-KiB-Grenze, `adblock/rules.json` und die Zeilenbudgets. Plattformwissen (Routen, Locale/Währung, CDN-Host, GraphQL-Endpoint, Dateiname) steht ausschließlich im Plugin, nicht im Core.
 
 Das Popup hat kein eigenes `popup.js`: `ui/popup.html` lädt `ui/dashboard.js`, und der DOM-Zweig `initPopupSettings()` bedient die Key-Eingabe. Grund ist eine harte Plattformgrenze — **MV3 verbietet Inline-Scripts in `extension_pages`** (`script-src` darf nur `'self'`, `'none'`, `'wasm-unsafe-eval'` enthalten; CSP-Hashes sind ebenfalls nicht erlaubt). Ein Inline-Script würde also stillschweigend nie ausgeführt; das Einbetten in ein bestehendes tiefes UI-Modul löst dieselbe Aufgabe ohne Shallow File.
 

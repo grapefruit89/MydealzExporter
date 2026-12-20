@@ -321,7 +321,7 @@ function renderStats() {
   const authorCount = s.authorCommentCount || 0;
   const hidden = s.totalHiddenReplies || 0;
   const total = (s.totalTopLevel || 0) + (s.totalRepliesVisible || 0);
-  const totalFormatted = total.toLocaleString('de-DE');
+  const totalFormatted = total.toLocaleString(deal.platform?.locale || undefined);
   const card = (num, label, extra = '', title = '') =>
     `<div class="stat-card${extra}"${title ? ` title="${esc(title)}"` : ''}>`
     + `<div class="stat-num">${num}</div><div class="stat-lbl">${label}</div></div>`;
@@ -337,7 +337,7 @@ function renderStats() {
   ].join('');
 
   setHTML(document.getElementById('stats-section'), `<div class="stats-grid">${cards}</div>`
-    + (hidden > 0 ? `<p class="warn-note">⚠ ${hidden} Replies nicht abrufbar (mydealz API-Limit)</p>` : '')
+    + (hidden > 0 ? `<p class="warn-note">⚠ ${hidden} Replies nicht abrufbar (API-Limit)</p>` : '')
     + (s.filterNote
       ? `<div class="filter-notice"><span>⚡</span><div>${s.filterNote}</div></div>`
       : ''));
@@ -359,13 +359,17 @@ function collectLinks() {
   return out;
 }
 
-/* Dateiname: <datum>_mydealz-<dealtitel>.json/.md — lowercase kebab-case,
+/* Dateiname: <datum>_<fileSlug>-<dealtitel>.json/.md — lowercase kebab-case,
    Umlaute ausgeschrieben, Titel auf 35 Zeichen gekappt. */
 function dealBasename() {
-  const cleanTitle = String(deal?.meta?.title || 'deal').toLowerCase()
-    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 35) || 'deal';
-  return `${new Date().toISOString().slice(0, 10)}_mydealz-${cleanTitle}`;
+  const platform = deal?.platform || {};
+  const prefix = platform.fileSlug || 'deal';
+  let cleanTitle = String(deal?.meta?.title || 'deal').toLowerCase();
+  for (const [from, to] of Object.entries(platform.slugReplacements || {})) {
+    cleanTitle = cleanTitle.split(from).join(String(to).toLowerCase());
+  }
+  cleanTitle = cleanTitle.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 35) || 'deal';
+  return `${new Date().toISOString().slice(0, 10)}_${prefix}-${cleanTitle}`;
 }
 
 function setupExport() {
@@ -473,11 +477,11 @@ function buildMarkdown() {
     '---',
     'status: active',
     'type: reference',
-    'tags: [mydealz, deal-export]',
+    `tags: [${(deal.platform || {}).label || 'deal'}, deal-export]`,
     'sections: [deal-beschreibung, deal-scan, kommentare]',
     `summary: ${summaryJson}`,
     'llm_guide: |',
-    '  Kontext: Vollstaendiger Deal- und Kommentar-Export von mydealz.de.',
+    `  Kontext: Vollstaendiger Deal- und Kommentar-Export von ${(deal.platform || {}).host || 'der Zielseite'}.`,
     '  Schema: [OP] = Dealersteller | Reaktionen getrennt in like, helpful, funny | ↳ #ID = Antwort auf #ID.',
     '  Auftrag: Pruefe Preis-Leistung vs. UVP, Haendler-Seriositaet und gewichte helpful hoeher als funny.',
     '---',

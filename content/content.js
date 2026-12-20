@@ -231,7 +231,7 @@ const GQL = {
         pagination { count last }
       }`
     ).join('\n');
-    const res = await fetchWithRetry('/graphql', {
+    const res = await fetchWithRetry(gqlEndpoint(), {
       method: 'POST',
       headers: this.headers,
       body: JSON.stringify({ query: `query { ${aliases} }` })
@@ -254,7 +254,7 @@ const GQL = {
   async fetchThread(threadId) {
     if (!getCsrf()) throw new Error('Kein XSRF-Token - bitte einloggen!');
     if (!/^\d+$/.test(String(threadId))) throw new Error('Ungültige Thread-ID');
-    const res = await fetchWithRetry('/graphql', {
+    const res = await fetchWithRetry(gqlEndpoint(), {
       method: 'POST',
       headers: this.headers,
       body: JSON.stringify({ query: `query { thread(threadId: { eq: ${Number(threadId)} }) { ${THREAD_META_FIELDS} } }` })
@@ -278,7 +278,7 @@ const GQL = {
     });
 
     if (onProgress) onProgress('Kommentare Seite 1...');
-    const r1   = await fetchWithRetry('/graphql', { method: 'POST', headers: this.headers, body: makeBody(1) }, onProgress, true, true);
+    const r1   = await fetchWithRetry(gqlEndpoint(), { method: 'POST', headers: this.headers, body: makeBody(1) }, onProgress, true, true);
     if (!r1.ok) throw new Error(`GraphQL HTTP ${r1.status}`);
     const d1   = (await r1.json()).data;
     const all  = [...(d1?.comments?.items || [])];
@@ -292,7 +292,7 @@ const GQL = {
       if (onProgress) onProgress(`Seite ${p}/${last} · ${pct} %`);
       await new Promise(r => setTimeout(r, 350));
       try {
-        const rp = await fetchWithRetry('/graphql', { method: 'POST', headers: this.headers, body: makeBody(p) }, onProgress, true, true);
+        const rp = await fetchWithRetry(gqlEndpoint(), { method: 'POST', headers: this.headers, body: makeBody(p) }, onProgress, true, true);
         if (!rp.ok) throw new Error(`GraphQL HTTP ${rp.status}`);
         all.push(...((await rp.json()).data?.comments?.items || []));
       } catch (err) {
@@ -493,9 +493,15 @@ function getThreadId() {
       if (id) return String(id);
     } catch { /* Fallback auf URL */ }
   }
-  // 2. URL-Regex
-  const m = window.location.href.match(/(?:deals|gutscheine|diskussion)\/[a-zA-Z0-9-]+-(\d+)/);
-  return m ? m[1] : null;
+  // 2. URL-Regex aus dem Plattform-Plugin
+  const pattern = currentPlatform()?.routes?.detailId;
+  if (pattern) {
+    try {
+      const m = window.location.href.match(new RegExp(pattern));
+      if (m) return m[1];
+    } catch { /* ungültiges Profil-Muster → kein URL-Fallback */ }
+  }
+  return null;
 }
 
 /* ── Deal-Metadaten: primär GraphQL-Thread, DOM nur als data-t-Fallback ──
@@ -542,13 +548,6 @@ function extractMetadataDom() {
   };
 }
 
-function fmtEur(value) {
-  if (value == null || value === '') return null;
-  const n = Number(value);
-  if (!Number.isFinite(n)) return null;
-  return `${n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-}
-
 function toIsoDate(value) {
   if (value == null || value === '') return null;
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) return value;
@@ -566,8 +565,8 @@ function metaFromThread(t, dom, threadId) {
   return {
     threadId:      threadId || dom.threadId,
     title:         t.title || dom.title || null,
-    price:         t.displayPrice || fmtEur(t.price) || dom.price || null,
-    nextBestPrice: fmtEur(t.nextBestPrice) || dom.nextBestPrice || null,
+    price:         t.displayPrice || formatPrice(t.price) || dom.price || null,
+    nextBestPrice: formatPrice(t.nextBestPrice) || dom.nextBestPrice || null,
     discount:      pct != null ? `-${Math.abs(Number(pct))}%` : dom.discount || null,
     merchant:      t.merchant?.merchantName || dom.merchant || null,
     voucherCode:   t.voucherCode || dom.voucherCode || null,
@@ -580,7 +579,7 @@ function metaFromThread(t, dom, threadId) {
     links:         html ? extractLinks(html) : dom.links || [],
     url:           t.shareableLink || t.url || dom.url || window.location.href,
     shipping:      t.shipping?.isFree === true ? 'Kostenlos'
-                   : (t.shipping?.price != null ? fmtEur(t.shipping.price) : dom.shipping || null)
+                   : (t.shipping?.price != null ? formatPrice(t.shipping.price) : dom.shipping || null)
   };
 }
 
@@ -647,7 +646,7 @@ async function collectExport(threadId, onProgress) {
   Object.assign(stats, annotateAuthors(comments, meta));
   stampScores(comments);
   const jsonString = serializeColumnar(meta, stats, comments);
-  return { meta, comments, stats, incomplete, jsonString };
+  return { meta, comments, stats, incomplete, jsonString, platform: platformInfo() };
 }
 
 /* Fehler → kurz, nutzerlesbar */
@@ -864,10 +863,8 @@ function injectButton() {
       const payload = await collectExport(threadId, msg => { dlLbl().textContent = msg; });
 
       const today = new Date().toISOString().slice(0, 10);
-      const slug = String(payload.meta?.title || 'deal').toLowerCase()
-        .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 35) || 'deal';
-      const filename = `${today}_mydealz-${slug}.json`;
+      const slug = slugify(payload.meta?.title || 'deal', 35, 'deal');
+      const filename = `${today}_${currentPlatform().fileSlug}-${slug}.json`;
 
       downloadFile(payload.jsonString, filename, 'application/json;charset=utf-8');
 

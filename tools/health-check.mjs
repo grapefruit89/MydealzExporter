@@ -64,6 +64,8 @@ console.log(`${C.bold}1. Code- und Manifest-Integrität${C.reset}`);
 let schemaMap = null;
 try {
   const jsFiles = [
+    'content/platforms/registry.js',
+    'content/platforms/mydealz.js',
     'content/shared.js',
     'content/content.js',
     'content/listing.js',
@@ -71,6 +73,7 @@ try {
     'service-worker.js',
     'ui/dashboard.js',
     'tools/repo-map-check.mjs',
+    'tools/platform-check.mjs',
     'tools/health-check.mjs'
   ];
   for (const f of jsFiles) {
@@ -107,9 +110,13 @@ try {
   }
   pass(`Manifest V3 valide (v${manifest.version}, Content-Scripts vorhanden)`);
 
-  // Cockpit-/Modul-Gate (Budget, 15–40 KiB, shared.js-Ladereihenfolge, adblock/rules.json)
+  // Cockpit-/Modul-Gate (Budget, 15–40 KiB, Plugin-/shared.js-Reihenfolge, adblock/rules.json)
   execSync(`node "${path.join(REPO_ROOT, 'tools/repo-map-check.mjs')}"`, { stdio: 'pipe' });
-  pass('Cockpit-/Modul-Gate grün (Budgets, 15–40 KiB, shared.js, adblock/rules.json)');
+  pass('Cockpit-/Modul-Gate grün (Budgets, 15–40 KiB, Plattform-Plugins, shared.js, adblock/rules.json)');
+
+  // Plattform-Plugin-Check (Registry, mydealz-Profil, Fallback, Formatierer)
+  execSync(`node "${path.join(REPO_ROOT, 'tools/platform-check.mjs')}"`, { stdio: 'pipe' });
+  pass('Plattform-Plugin-Check grün (Registry, mydealz-Profil, Fallback)');
 
   // Schema-Map
   const schemaMapPath = path.join(REPO_ROOT, 'tools/deal-schema-map.json');

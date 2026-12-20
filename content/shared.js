@@ -8,6 +8,50 @@
 /* Link-Extraktion (UC1 + UC2): innerText verliert hrefs — hier werden sie
    gesammelt: dedupliziert, absolut, javascript:/Anker raus. mydealz-Cloaking
    aufheben: bei /visit/-Redirects steckt die echte Ziel-URL oft im title. */
+function currentPlatform() {
+  return PlatformRegistry.current();
+}
+
+function gqlEndpoint() {
+  return currentPlatform()?.endpoints?.graphql || '/graphql';
+}
+
+function platformInfo() {
+  const p = currentPlatform();
+  return {
+    host: p.host,
+    id: p.id,
+    label: p.label,
+    displayName: p.displayName,
+    fileSlug: p.fileSlug,
+    locale: p.locale || null,
+    currency: p.currency || null,
+    currencySymbol: p.currencySymbol || '',
+    slugReplacements: p.slugReplacements || {}
+  };
+}
+
+function formatPrice(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  const p = currentPlatform();
+  const formatted = n.toLocaleString(p.locale || undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  return p.currencySymbol ? `${formatted} ${p.currencySymbol}` : formatted;
+}
+
+function slugify(value, maxLength = 35, fallback = '') {
+  const map = currentPlatform().slugReplacements || {};
+  let s = String(value || '').toLowerCase();
+  for (const [from, to] of Object.entries(map)) s = s.split(from).join(String(to).toLowerCase());
+  s = s.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  s = s.slice(0, maxLength).replace(/-+$/g, '');
+  return s || fallback;
+}
+
 function extractLinks(html) {
   if (!html) return [];
   const tmp = new DOMParser().parseFromString(html, 'text/html').body;
@@ -18,7 +62,8 @@ function extractLinks(html) {
     if (!href || href.startsWith('#') || href.toLowerCase().startsWith('javascript:')) continue;
     let url = /^https?:\/\//i.test(href) ? href : new URL(href, location.origin).href;
 
-    if (url.includes('/visit/')) {
+    const visitPath = PlatformRegistry.current()?.routes?.visit;
+    if (visitPath && url.includes(visitPath)) {
       const t = (a.getAttribute('title') || '').trim();
       const target = /^https?:\/\//i.test(t) ? t
         : (/^[\w.-]+\.[a-z]{2,}(\/|$|\?)/i.test(t) ? 'https://' + t : null);

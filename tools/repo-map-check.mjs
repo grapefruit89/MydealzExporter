@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // tools/repo-map-check.mjs — Budget-Gate des Repository-Cockpits.
-// Prüft vier Invarianten:
+// Prüft fünf Invarianten:
 //   1. Zeilenbudgets: AGENTS.md <= 70, map.md <= 100.
 //   2. Modulgröße [anchor:deep-modules]: content/*.js und ui/*.js liegen
-//      zwischen 15 und 40 KiB. Ausnahme: content/shared.js ist der bewusst
+//      zwischen 15 und 40 KiB. Ausnahmen: content/shared.js ist der bewusst
 //      schlanke gemeinsame Bootstrap (max. 40 KiB, keine Untergrenze);
+//      content/platforms/*.js sind kleine Konfig-Plugins (nur max 40 KiB);
 //      adblock/ ist eigenständig und unterliegt nicht dem Modul-Gate.
-//   3. content/shared.js wird im Manifest VOR content.js und listing.js geladen
-//      und existiert (Zero-Build, gemeinsame isolated world).
+//   3. content/platforms/registry.js und alle Plattform-Plugins werden im
+//      Manifest VOR content/shared.js geladen; shared.js direkt vor content.js
+//      und listing.js (Zero-Build, gemeinsame isolated world).
 //   4. adblock/rules.json ist valides JSON und wird als DNR-Ressource referenziert.
 // Inhaltliche Korrektheit ist Review-Aufgabe, nicht Aufgabe dieses Gates.
 // Aufruf: node tools/repo-map-check.mjs   (Exit 1 bei Verstoß)
@@ -28,6 +30,8 @@ const MODULE_MIN = 15 * 1024;
 const MODULE_MAX = 40 * 1024;
 const MODULE_DIRS = ['content', 'ui'];
 const SHARED_BOOTSTRAP = 'content/shared.js';
+const PLATFORM_DIR = 'content/platforms';
+const PLATFORM_REGISTRY = 'content/platforms/registry.js';
 
 let failed = 0;
 
@@ -73,7 +77,34 @@ for (const dir of MODULE_DIRS) {
   }
 }
 
-// shared-bootstrap muss im Manifest vor content.js und listing.js stehen.
+// Plattform-Plugins: Registry + mindestens ein Plugin, jeweils <= 40 KiB.
+const platformAbs = path.join(ROOT, PLATFORM_DIR);
+const platformFiles = existsSync(platformAbs)
+  ? readdirSync(platformAbs).filter(n => n.endsWith('.js')).sort().map(n => `${PLATFORM_DIR}/${n}`)
+  : [];
+if (!platformFiles.includes(PLATFORM_REGISTRY)) {
+  console.error(`✗ PLATTFORM: ${PLATFORM_REGISTRY} fehlt.`);
+  failed++;
+} else if (platformFiles.length < 2) {
+  console.error('✗ PLATTFORM: mindestens ein Plattform-Plugin unter content/platforms/ fehlt.');
+  failed++;
+} else {
+  console.log(`✓ ${PLATFORM_REGISTRY}: vorhanden`);
+}
+for (const rel of platformFiles) {
+  if (rel === PLATFORM_REGISTRY) continue;
+  const size = statSync(path.join(ROOT, rel)).size;
+  if (size > MODULE_MAX) {
+    console.error(`✗ MODULGRÖSSE: ${rel} hat ${(size / 1024).toFixed(1)} KiB ` +
+      `(max ${MODULE_MAX / 1024} KiB für Plattform-Plugins).`);
+    failed++;
+  } else {
+    console.log(`✓ ${rel}: ${(size / 1024).toFixed(1)} KiB (Plugin, ≤ 40, keine Untergrenze)`);
+  }
+}
+
+// shared-bootstrap muss im Manifest vor content.js und listing.js stehen;
+// Plattform-Registry + Plugins müssen vor shared.js geladen werden.
 const manifestPath = path.join(ROOT, 'manifest.json');
 const sharedPath = path.join(ROOT, SHARED_BOOTSTRAP);
 let manifest = null;
@@ -99,11 +130,19 @@ if (manifest) {
     }
     const si = entry.js.indexOf(SHARED_BOOTSTRAP);
     const ci = entry.js.indexOf(consumer);
+    const ri = entry.js.indexOf(PLATFORM_REGISTRY);
+    const missingPlugins = platformFiles.filter(f => !entry.js.includes(f));
+    const pluginIndices = platformFiles
+      .filter(f => f !== PLATFORM_REGISTRY)
+      .map(f => ({ f, i: entry.js.indexOf(f) }));
     if (si < 0 || si !== ci - 1) {
       console.error(`✗ SHARED-BOOTSTRAP: ${SHARED_BOOTSTRAP} muss direkt vor ${consumer} geladen werden.`);
       failed++;
+    } else if (ri < 0 || missingPlugins.length || pluginIndices.some(x => x.i < 0 || x.i <= ri || x.i >= si)) {
+      console.error(`✗ PLATTFORM-PLUGIN: ${PLATFORM_REGISTRY} + alle content/platforms/*.js müssen vor ${SHARED_BOOTSTRAP} geladen werden (Registry zuerst).`);
+      failed++;
     } else {
-      console.log(`✓ shared-bootstrap: ${SHARED_BOOTSTRAP} → ${consumer}`);
+      console.log(`✓ shared-bootstrap: ${entry.js.slice(ri, ci + 1).join(' → ')}`);
     }
   }
 }

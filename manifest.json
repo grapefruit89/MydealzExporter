@@ -36,6 +36,8 @@
         "https://www.mydealz.de/diskussion/*"
       ],
       "js": [
+        "content/platforms/registry.js",
+        "content/platforms/mydealz.js",
         "content/shared.js",
         "content/content.js"
       ],
@@ -48,6 +50,8 @@
         "https://www.mydealz.de/group/*"
       ],
       "js": [
+        "content/platforms/registry.js",
+        "content/platforms/mydealz.js",
         "content/shared.js",
         "content/listing.js"
       ],
