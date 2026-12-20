@@ -1,0 +1,25 @@
+name: Gates
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax und JSON
+        run: |
+          for f in content/*.js ui/*.js service-worker.js adblock/adblock.js tools/*.mjs; do
+            node --check "$f"
+          done
+          node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('adblock/rules.json','utf8'))"
+      - name: Repo-Map-Gate
+        run: node tools/repo-map-check.mjs
+      - name: Health-Check (offline)
+        run: node tools/health-check.mjs --offline

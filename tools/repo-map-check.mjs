@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 // tools/repo-map-check.mjs — Budget-Gate des Repository-Cockpits.
-// Prüft drei Invarianten:
+// Prüft vier Invarianten:
 //   1. Zeilenbudgets: AGENTS.md <= 70, map.md <= 100.
 //   2. Modulgröße [anchor:deep-modules]: content/*.js und ui/*.js liegen
-//      zwischen 15 und 40 KiB. Kleinere Dateien sind Shallow Modules und
-//      kosten Tool-Call-Zersplitterung; größere sprengen den Kontext-Hop.
-//      Geprüft werden nur content/ und ui/ — service-worker.js liegt im
-//      Wurzelverzeichnis (MV3 verlangt genau eine Datei) und ist bewusst
-//      schlank; HTML-Dateien unterliegen dem Gate nicht.
-//   3. Der `shared-bootstrap`-Block ist in content.js und listing.js
-//      byte-identisch (Zero-Build erlaubt keine Imports).
+//      zwischen 15 und 40 KiB. Ausnahme: content/shared.js ist der bewusst
+//      schlanke gemeinsame Bootstrap (max. 40 KiB, keine Untergrenze);
+//      adblock/ ist eigenständig und unterliegt nicht dem Modul-Gate.
+//   3. content/shared.js wird im Manifest VOR content.js und listing.js geladen
+//      und existiert (Zero-Build, gemeinsame isolated world).
+//   4. adblock/rules.json ist valides JSON und wird als DNR-Ressource referenziert.
 // Inhaltliche Korrektheit ist Review-Aufgabe, nicht Aufgabe dieses Gates.
 // Aufruf: node tools/repo-map-check.mjs   (Exit 1 bei Verstoß)
 
@@ -28,6 +27,7 @@ const BUDGETS = [
 const MODULE_MIN = 15 * 1024;
 const MODULE_MAX = 40 * 1024;
 const MODULE_DIRS = ['content', 'ui'];
+const SHARED_BOOTSTRAP = 'content/shared.js';
 
 let failed = 0;
 
@@ -53,6 +53,16 @@ for (const dir of MODULE_DIRS) {
   for (const name of readdirSync(abs).filter(n => n.endsWith('.js')).sort()) {
     const rel = `${dir}/${name}`;
     const size = statSync(path.join(abs, name)).size;
+    if (rel === SHARED_BOOTSTRAP) {
+      if (size > MODULE_MAX) {
+        console.error(`✗ MODULGRÖSSE: ${rel} hat ${(size / 1024).toFixed(1)} KiB ` +
+          `(max ${MODULE_MAX / 1024} KiB für den gemeinsamen Bootstrap).`);
+        failed++;
+      } else {
+        console.log(`✓ ${rel}: ${(size / 1024).toFixed(1)} KiB (gemeinsamer Bootstrap, ≤ 40)`);
+      }
+      continue;
+    }
     if (size < MODULE_MIN || size > MODULE_MAX) {
       console.error(`✗ MODULGRÖSSE: ${rel} hat ${(size / 1024).toFixed(1)} KiB ` +
         `(Soll 15–40 KiB, [anchor:deep-modules]).`);
@@ -63,29 +73,71 @@ for (const dir of MODULE_DIRS) {
   }
 }
 
-const regionOf = (rel) => {
-  const full = path.join(ROOT, rel);
-  if (!existsSync(full)) return null;
-  const src = readFileSync(full, 'utf8');
-  const startTag = '// #region shared-bootstrap';
-  const endTag = '// #endregion shared-bootstrap';
-  const start = src.indexOf(startTag);
-  const end = src.indexOf(endTag);
-  if (start < 0 || end < start) return null;
-  return src.slice(start, end + endTag.length);
-};
-
-const sharedA = regionOf('content/content.js');
-const sharedB = regionOf('content/listing.js');
-if (!sharedA || !sharedB) {
-  console.error('✗ SHARED-BOOTSTRAP: Region fehlt in content/content.js oder content/listing.js.');
+// shared-bootstrap muss im Manifest vor content.js und listing.js stehen.
+const manifestPath = path.join(ROOT, 'manifest.json');
+const sharedPath = path.join(ROOT, SHARED_BOOTSTRAP);
+let manifest = null;
+try {
+  manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+} catch (err) {
+  console.error(`✗ MANIFEST: JSON ungültig: ${err.message}`);
   failed++;
-} else if (sharedA !== sharedB) {
-  console.error('✗ SHARED-BOOTSTRAP-DRIFT: Der gemeinsame Block ist nicht byte-identisch. ' +
-    'Beide Dateien aus einer Quelle patchen.');
+}
+if (!existsSync(sharedPath)) {
+  console.error(`✗ SHARED-BOOTSTRAP: ${SHARED_BOOTSTRAP} fehlt.`);
+  failed++;
+}
+if (manifest) {
+  const entries = manifest.content_scripts || [];
+  const consumers = ['content/content.js', 'content/listing.js'];
+  for (const consumer of consumers) {
+    const entry = entries.find(e => Array.isArray(e.js) && e.js.includes(consumer));
+    if (!entry) {
+      console.error(`✗ MANIFEST: Content-Script-Eintrag für ${consumer} fehlt.`);
+      failed++;
+      continue;
+    }
+    const si = entry.js.indexOf(SHARED_BOOTSTRAP);
+    const ci = entry.js.indexOf(consumer);
+    if (si < 0 || si !== ci - 1) {
+      console.error(`✗ SHARED-BOOTSTRAP: ${SHARED_BOOTSTRAP} muss direkt vor ${consumer} geladen werden.`);
+      failed++;
+    } else {
+      console.log(`✓ shared-bootstrap: ${SHARED_BOOTSTRAP} → ${consumer}`);
+    }
+  }
+}
+
+// adblock/: Skript vorhanden, rules.json valide und im DNR-Block referenziert.
+const adblockJs = path.join(ROOT, 'adblock/adblock.js');
+const rulesPath = path.join(ROOT, 'adblock/rules.json');
+if (!existsSync(adblockJs)) {
+  console.error('✗ ADBLOCK: adblock/adblock.js fehlt.');
   failed++;
 } else {
-  console.log(`✓ shared-bootstrap: ${(sharedA.length / 1024).toFixed(1)} KiB identisch in content.js + listing.js`);
+  console.log('✓ adblock/adblock.js vorhanden');
+}
+if (!existsSync(rulesPath)) {
+  console.error('✗ ADBLOCK: adblock/rules.json fehlt.');
+  failed++;
+} else {
+  try {
+    const rules = JSON.parse(readFileSync(rulesPath, 'utf8'));
+    if (!Array.isArray(rules) || rules.length === 0) {
+      throw new Error('Regel-Array ist leer oder kein Array');
+    }
+    console.log(`✓ adblock/rules.json: ${rules.length} Regeln, JSON valide`);
+  } catch (err) {
+    console.error(`✗ ADBLOCK: adblock/rules.json ungültig: ${err.message}`);
+    failed++;
+  }
+}
+if (manifest) {
+  const dnr = manifest.declarative_net_request?.rule_resources || [];
+  if (!dnr.some(r => r.path === 'adblock/rules.json')) {
+    console.error('✗ ADBLOCK: manifest.json referenziert adblock/rules.json nicht als DNR-Ressource.');
+    failed++;
+  }
 }
 
 if (failed > 0) {

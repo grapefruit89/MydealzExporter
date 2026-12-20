@@ -22,123 +22,6 @@
    sichtbar ab, fehlende Threads werden als `error: 'nicht gefunden'` markiert
    statt stillschweigend weggelassen — Teilexporte sind als solche erkennbar.
    ========================================================= */
-
-// #region shared-bootstrap
-/* ── Shared Bootstrap — identisch in content/content.js und content/listing.js ──
-   Zero-Build: Content-Scripts können keine ES-Module importieren. Statt einer
-   Mini-Datei (<5 KB, Shallow Module) liegt dieser Block wortgleich in beiden
-   Bundles. tools/repo-map-check.mjs vergleicht die Region byte-genau und
-   schlägt bei Drift fehl. [anchor:deep-modules] */
-
-/* Link-Extraktion (UC1 + UC2): innerText verliert hrefs — hier werden sie
-   gesammelt: dedupliziert, absolut, javascript:/Anker raus. mydealz-Cloaking
-   aufheben: bei /visit/-Redirects steckt die echte Ziel-URL oft im title. */
-function extractLinks(html) {
-  if (!html) return [];
-  const tmp = new DOMParser().parseFromString(html, 'text/html').body;
-  const out = [];
-  const seen = new Set();
-  for (const a of tmp.querySelectorAll('a[href]')) {
-    const href = (a.getAttribute('href') || '').trim();
-    if (!href || href.startsWith('#') || href.toLowerCase().startsWith('javascript:')) continue;
-    let url = /^https?:\/\//i.test(href) ? href : new URL(href, location.origin).href;
-
-    if (url.includes('/visit/')) {
-      const t = (a.getAttribute('title') || '').trim();
-      const target = /^https?:\/\//i.test(t) ? t
-        : (/^[\w.-]+\.[a-z]{2,}(\/|$|\?)/i.test(t) ? 'https://' + t : null);
-      if (target) url = target;
-    }
-
-    if (seen.has(url)) continue;
-    seen.add(url);
-    out.push({ text: (a.textContent || '').trim().slice(0, 120) || null, url });
-  }
-  return out;
-}
-
-/* Fetch mit Retry/Backoff (UC1 + UC2) — die EINZIGE Fetch-Route.
-   Standard: 800→1600 ms, 2 Extra-Versuche. Persistent (UC2-Thread-Export):
-   adaptiv 10 s × 1,25^k, Retry-After schlägt Eigen-Backoff, Hard-Cap 5,
-   sichtbarer Sekunden-Countdown. Force-Retry: FETCH_WAIT.skip = true. */
-const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
-const RETRY_MAX_ATTEMPTS = 2;      // Standard: Extra-Versuche zusätzlich zum ersten
-const RETRY_BASE_DELAY_MS = 800;
-const PERSISTENT_ATTEMPTS = 5;     // Hard-Cap im persistenten Modus
-const PERSISTENT_DELAY_SEC = 10;   // Startverzögerung im persistenten Modus
-const PERSISTENT_FACTOR = 1.25;    // Wachstumsfaktor bei Folge-Limits
-
-const FETCH_WAIT = { active: false, skip: false };
-
-async function fetchWithRetry(url, options = {}, onProgress, expectJson = false, persistent = false) {
-  const maxAttempts = persistent ? PERSISTENT_ATTEMPTS : 1 + RETRY_MAX_ATTEMPTS;
-  const pathname = () => { try { return new URL(url, location.origin).pathname; } catch { return url; } };
-  let lastErr = null;
-  let lastRes = null;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    if (attempt > 0) {
-      // Server-Hinweis schlägt Eigen-Backoff
-      const retryAfter = parseInt(lastRes?.headers?.get('Retry-After') || '', 10);
-
-      if (persistent) {
-        // Adaptives Backoff mit sichtbarem Sekunden-Countdown
-        let remaining = Math.max(retryAfter || 0, Math.round(PERSISTENT_DELAY_SEC * Math.pow(PERSISTENT_FACTOR, attempt - 1)));
-        onProgress?.(`⚠️ Rate-Limit — Retry ${attempt}/${maxAttempts - 1}`);
-        FETCH_WAIT.active = true;
-        FETCH_WAIT.skip = false;
-        try {
-          while (remaining > 0 && !FETCH_WAIT.skip) {
-            onProgress?.(`⏳ Retry in ${remaining}s (Klick = sofort)`);
-            log.debug(`Retry ${attempt}/${maxAttempts} für ${pathname()}: noch ${remaining}s`);
-            await new Promise(r => setTimeout(r, 1000));
-            remaining--;
-          }
-        } finally {
-          FETCH_WAIT.active = false;
-        }
-      } else {
-        let delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt - 1);
-        if (retryAfter > 0) delay = Math.max(delay, retryAfter * 1000);
-        onProgress?.(`⏳ Retry in ${Math.round(delay / 1000)}s…`);
-        log.debug(`Retry ${attempt}/${maxAttempts} für ${pathname()}`);
-        await new Promise(r => setTimeout(r, delay));
-      }
-    }
-
-    let res;
-    try {
-      res = await fetch(url, options);
-    } catch (err) {
-      lastErr = err;                       // Netzwerkfehler → Retry
-      continue;
-    }
-    lastRes = res;
-
-    if (res.ok) {
-      if (expectJson) {
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        if (!ct.includes('json')) {
-          // 200 + HTML = Throttle/Block — als transientes Problem behandeln
-          lastErr = new Error('HTML statt JSON (Rate-Limit oder Block)');
-          continue;
-        }
-      }
-      return res;
-    }
-
-    if (RETRY_STATUS.has(res.status)) {
-      lastErr = new Error(`HTTP ${res.status}`);
-      continue;                            // weitere Versuche? for-Schleife entscheidet
-    }
-    // 403/404 → sofort werfen
-    throw new Error(`HTTP ${res.status}`);
-  }
-
-  throw lastErr || new Error('Fetch fehlgeschlagen');
-}
-// #endregion shared-bootstrap
-
 /* ── GQL-Felder (vollständig, live getestet) ── */
 const THREAD_FIELDS = `
   title
@@ -191,17 +74,6 @@ const log = {
     console.error(`%cMDE:Listing%c ❌ ${msg}`, this._style, '', detail);
   }
 };
-
-/* ── CSRF-Token (Meta-Tag mit Cookie-Fallback & Unquoting) ── */
-function getCsrf() {
-  const meta = document.querySelector('meta[name="csrf-token"]');
-  if (meta?.content) return meta.content;
-  const m = document.cookie.match(/xsrf_t=([^;]+)/);
-  if (!m) return '';
-  let val = decodeURIComponent(m[1]);
-  if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
-  return val;
-}
 
 /* ── HTML → Plaintext (für descriptionText) ── */
 function htmlToText(html) {
@@ -423,13 +295,9 @@ async function fetchThreadsBatch(ids, onProgress) {
         // Klassifizierung (Raw-Payload-Shape via saswave-Actor offen)
         type:           d.type || null,                   // "Deal" | "Voucher" | …
         isNational:     d.selectedLocations?.isNational ?? null,  // lokal vs. bundesweit
-        keywords:       d.keywordNames || null,
 
         // Bild
-        imageUrl:       buildImageUrl(d.mainImage),
-
-        // Listing-Export enthält bewusst KEINE Kommentare (nur den Zähler oben)
-        comments:       []
+        imageUrl:       buildImageUrl(d.mainImage)
       });
     }
 
@@ -505,10 +373,6 @@ function indexOutboundFromDom() {
   }
 }
 
-function parseThreadIdsFromHtml(html) {
-  return parseVue3Threads(html).map(t => t.id);
-}
-
 async function fetchExtraPageIds(pageNum, onProgress) {
   const sp = new URLSearchParams(window.location.search);
   sp.delete('ajax');
@@ -553,6 +417,85 @@ async function collectAllIds(onProgress) {
   }
 
   return { ids: all, pageFrom, pageTo };
+}
+
+/* ── Columnar-Tuple-Matrix für den Listing-JSON-Export ([SSOT]) ──
+   Eine Zeile pro Deal, Spaltenvertrag genau einmal oben. Missing values werden
+   als null-Platzhalter normalisiert (nie undefined); links = [[text, url], ...].
+   Das Markdown bleibt auf dem Objektmodell (lesbare Ausgabe). */
+const DEAL_COLUMNS = [
+  'id', 'error', 'url', 'shareLink', 'title', 'description', 'descriptionHtml', 'links',
+  'price', 'displayPrice', 'originalPrice', 'priceOff', 'discountPct', 'temperature',
+  'commentCount', 'isExpired', 'publishedAt', 'createdAt', 'author', 'authorId',
+  'merchant', 'merchantId', 'group', 'groupId', 'groupUrlName', 'groupPath',
+  'shipping', 'shippingFree', 'updatedAt', 'voucherCode', 'temperatureLevel',
+  'type', 'isNational', 'imageUrl', 'outboundLink', 'outboundHost'
+];
+
+const DEAL_COLUMN_GUIDE = {
+  id: 'Thread-/Deal-ID',
+  error: 'Fehlertext bei nicht gefundenem Deal, sonst null',
+  url: 'Deal-URL auf mydealz',
+  shareLink: 'Share-Link',
+  title: 'Deal-Titel',
+  description: 'Beschreibung als Plaintext',
+  descriptionHtml: 'Beschreibung als HTML',
+  links: 'Links der Beschreibung als [[text, url], ...]',
+  price: 'Numerischer Preis in Euro',
+  displayPrice: 'Formatierter Preis',
+  originalPrice: 'UVP/Vergleichspreis in Euro',
+  priceOff: 'Rabattbetrag in Euro',
+  discountPct: 'Rabatt in Prozent',
+  temperature: 'Deal-Temperatur',
+  commentCount: 'Kommentaranzahl',
+  isExpired: 'true = abgelaufen',
+  publishedAt: 'ISO-8601 oder null',
+  createdAt: 'ISO-8601 oder null',
+  author: 'Ersteller-Username',
+  authorId: 'Ersteller-ID',
+  merchant: 'Händler',
+  merchantId: 'Händler-ID',
+  group: 'Hauptgruppe',
+  groupId: 'Gruppen-ID',
+  groupUrlName: 'Gruppen-Slug',
+  groupPath: 'Gruppenpfad als String-Array',
+  shipping: 'Versandkosten in Euro (0 = kostenlos) oder null',
+  shippingFree: 'true = Versand kostenlos',
+  updatedAt: 'ISO-8601 oder null',
+  voucherCode: 'Gutscheincode oder null',
+  temperatureLevel: 'Temperaturstufe (Hot2, SuperHot, …)',
+  type: 'Deal-Typ (Deal, Voucher, …)',
+  isNational: 'true = bundesweit, false = lokal, null = unbekannt',
+  imageUrl: 'Bild-URL oder null',
+  outboundLink: 'Outbound-Händler-Link oder null',
+  outboundHost: 'Outbound-Host oder null'
+};
+
+function serializeDealsColumnar(meta, deals) {
+  const normalize = (col, d) => {
+    if (col === 'links') return (d.links || []).map(l => [l.text ?? null, l.url ?? null]);
+    if (col === 'groupPath') return Array.isArray(d.groupPath) ? d.groupPath : [];
+    const v = d[col];
+    return v === undefined ? null : v;
+  };
+  const rows = (deals || []).map(d => DEAL_COLUMNS.map(col => normalize(col, d)));
+  rows.forEach((row, i) => {
+    if (row.length !== DEAL_COLUMNS.length) {
+      throw new Error(`Deal-Zeile ${i} hat ${row.length} statt ${DEAL_COLUMNS.length} Spalten`);
+    }
+  });
+  const header = JSON.stringify({
+    _meta: meta,
+    _llm: {
+      format: 'columnar-matrix [Deep Module]',
+      anchors: ['[SSOT]', '[Deep Module]'],
+      description: 'Token-optimierter Columnar-Listing-Export; eine Zeile pro Deal.',
+      columns: DEAL_COLUMNS,
+      column_guide: DEAL_COLUMN_GUIDE,
+      null_semantics: 'null = Wert nicht vorhanden oder nicht anwendbar; links = [[text, url], ...]'
+    }
+  }, null, 2);
+  return `${header.slice(0, -2)},\n  "deals": [\n    ${rows.map(r => JSON.stringify(r)).join(',\n    ')}\n  ]\n}`;
 }
 
 /* ── Kompaktes Markdown generieren ──
@@ -617,19 +560,6 @@ function buildListMarkdown(exportObj) {
   });
 
   return lines.join('\n');
-}
-
-/* ── Datei herunterladen (Blob) ── */
-function downloadFile(content, filename, type) {
-  const blob = new Blob([content], { type });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 /* ── Floating-Widget (JSON + Markdown) via nativem Popover ──
@@ -757,12 +687,11 @@ function createWidget() {
         _meta: {
           exportedAt: new Date().toISOString(),
           source:     window.location.href,
-          query,
-          filters:    Object.keys(filters).length ? filters : null,
+          ...(query ? { query } : {}),
+          ...(Object.keys(filters).length ? { filters } : {}),
           pageFrom,
           pageTo,
-          dealCount:  deals.length,
-          commentsExported: 0          // Listing-Export: Deal-Metadaten + Beschreibung, keine Kommentare
+          dealCount:  deals.length
         },
         deals
       };
@@ -782,7 +711,8 @@ function createWidget() {
       const baseName = `${today}_mydealz-${topic}${pageSuffix}`;
 
       if (format === 'json') {
-        downloadFile(JSON.stringify(exportObj, null, 2), `${baseName}.json`, 'application/json;charset=utf-8');
+        const jsonString = serializeDealsColumnar(exportObj._meta, deals);
+        downloadFile(jsonString, `${baseName}.json`, 'application/json;charset=utf-8');
       } else if (format === 'md') {
         const md = buildListMarkdown(exportObj);
         downloadFile(md, `${baseName}.md`, 'text/markdown;charset=utf-8');

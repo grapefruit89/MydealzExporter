@@ -70,7 +70,7 @@ Service Worker, keine Background-Page.
 chrome.storage.local, ein Key fuer den Cloud-Fallback.
 Export-Payload in chrome.storage.session.
 Content-Scripts scrapen nur. LanguageModel/Summarizer nur im Extension-Dokument.
-Zwei Use-Cases: Listing-JSON inkl. Beschreibung; Deal-Seite Beschreibung+Kommentare.
+Drei Use-Cases: Listing-JSON inkl. Beschreibung; Deal-Seite Beschreibung+Kommentare; Adblock/Tracking-Block (UC3).
 ```
 
 Nicht tun: neu scaffolden, Framework anschleppen, Cloud-Gemini zum Default machen.

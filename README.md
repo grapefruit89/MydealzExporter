@@ -2,38 +2,38 @@
 status: active
 type: explanation
 tags: [mydealz, chrome-extension, mv3, exporter, cockpit]
-summary: "Vanilla-MV3-Erweiterung für mydealz.de: Deal- und Thread-Export als JSON/Markdown plus einspaltiges Analyse-Cockpit mit Deal-Scan, KI-Q&A und 2×2-Export."
+summary: "Vanilla-MV3-Erweiterung für mydealz.de: Deal- und Thread-Export als JSON/Markdown, einspaltiges Analyse-Cockpit mit Deal-Scan, KI-Q&A und 2×2-Export sowie Adblock/Tracking-Block (digitale Selbstverteidigung)."
 ---
 
 # MyDealz AI Exporter
 
-Eine Chrome-Extension (Manifest V3, Vanilla JS) für [mydealz.de](https://www.mydealz.de): exportiert Deals und komplette Kommentar-Threads strukturiert als JSON oder Markdown — und analysiert sie optional mit KI, komplett on-device.
+Eine Chrome-Extension (Manifest V3, Vanilla JS) für [mydealz.de](https://www.mydealz.de): exportiert Deals und komplette Kommentar-Threads strukturiert als JSON oder Markdown — analysiert sie optional per KI mit eigenem API-Key und blockt Werbung/Tracking (digitale Selbstverteidigung).
 
 **Kein Backend, keine Cloud-Pflicht, kein Framework.** Alles läuft lokal in deinem eingeloggten Browser.
 
 ---
 
-## Die zwei Use-Cases
+## Die drei Use-Cases
 
-Die Extension ist bewusst auf genau zwei Produkte eingefroren (siehe `docs/review_grok.md` §11):
+Die Extension ist bewusst auf genau drei Produkte eingefroren (siehe `docs/review_grok.md` §11):
 
 ```mermaid
 flowchart LR
     A[mydealz-Seite] --> B{Welcher Seitentyp?}
+    A -->|jede Seite| K[UC3: Adblock & Tracking-Block<br/>adblock.js + rules.json]
     B -->|Themen-Feed<br/>/gruppe/*, /search*| C[UC1: Listing-Export]
     B -->|Deal / Diskussion<br/>/deals/*, /diskussion/*| D[UC2: Kommentar-Export]
     C --> E[JSON oder Markdown]
     D --> F[In-Page-Cockpit<br/>&lt;dialog&gt;-Overlay]
     F --> E2[JSON · MD · Kopieren]
-    F --> G[On-Device KI<br/>LanguageModel / Prompt]
-    F --> H[Cloud-Gemini / Groq<br/>als Fallback]
+    F --> G[KI per API-Key<br/>Groq / OpenAI / Gemini]
 ```
 
 ### Use-Case 1 — Deal-Übersichten
 
 Auf fokussierten Übersichtsseiten (`/gruppe/*`, `/search*` — inhomogene Feeds wie die Startseite bleiben bewusst ohne Widget) erscheint eine grüne Kapsel-Leiste unten rechts:
 
-- **JSON** — alle sichtbaren Deals mit vollem Feldset: Titel, Beschreibung (Plaintext + HTML), Preise inkl. `displayPrice`, durchgestrichener UVP und berechneter Rabatt-%, Versandkosten (`shipping`, `shippingFree`), Temperatur, Kommentarzahl, Händler, Autor, Bearbeitungs-Zeitstempel (`updatedAt`), **Kategorie** (`mainGroup`/`groupsPath`), Ablaufstatus, Bild-URL, `shareLink` und alle Links der Beschreibung (`links[]`)
+- **JSON** — alle sichtbaren Deals als Columnar-Tuple-Matrix (`_llm.columns`, danach eine Zeile pro Deal): Titel, Beschreibung (Plaintext + HTML), Preise inkl. `displayPrice`, durchgestrichener UVP und berechneter Rabatt-%, Versandkosten (`shipping`, `shippingFree`), Temperatur, Kommentarzahl, Händler, Autor, Bearbeitungs-Zeitstempel (`updatedAt`), **Kategorie** (`mainGroup`/`groupsPath`), Ablaufstatus, Bild-URL, `shareLink` und alle Links der Beschreibung (`links[]`). Fehlende optionale Werte stehen als `null`-Platzhalter (nie `undefined`), dokumentiert im `_llm`-Guide.
 - **MD** — dieselben Daten als schablonenhafte, bilderfreie Markdown-Deal-Karten mit einheitlicher Feldreihenfolge
 - **+2 Seiten** — lädt zusätzlich die zwei Folgeseiten (via `?page=N&ajax=true&layout=horizontal`, geparst aus den `data-vue3`-Payloads), dedupliziert gegen die sichtbare Seite. Bewusst knapp gedeckelt: max. 2 Extraseiten, 700 ms Pause — kein Ban-Risiko
 
@@ -51,11 +51,15 @@ Auf `/deals/*`, `/gutscheine/*`, `/diskussion/*` sitzt ein Drei-Button-Widget un
 
 **Ausklappen nur auf Klick:** `expandAllReplies()` hängt ausschließlich am Klick-Handler von `#mde-expand-btn`. Es gibt **keinen** Auto-Observer, keinen Timer und keinen automatischen Klick auf „Mehr Antworten". Der Seiten-Beobachter in `content/content.js` reagiert nur auf URL-Wechsel (Re-Injektion des Widgets), nicht auf Kommentare. Nach dem Nachladen weiterer Seiten wird erneut geklickt; der Button zählt die noch versteckten Antworten und terminiert sauber.
 
+### Use-Case 3 — Adblock & Tracking-Block (digitale Selbstverteidigung)
+
+Auf jeder mydealz-Seite blendet `adblock/adblock.js` (`run_at: document_start`) Werbe- und Tracking-Boxen aus; `adblock/rules.json` blockt Ad-/Tracker-Domains zusätzlich per `declarativeNetRequest`. Beides ist bewusst als eigenständiges Modul unter `adblock/` gekapselt.
+
 ---
 
 ## Das Dashboard
 
-Das v17.6-Cockpit ist radikal gestrafft: **eine Spalte, eine Aufgabe.** Kein Kommentar-Browser, keine Tabs, keine Sortierung, keine Suche und keine zusätzlichen Link-/Autor-Listen — die Kommentare stehen bereits direkt hinter dem Modal auf mydealz. Das Dashboard beantwortet nur noch die Fragen, die der Thread selbst nicht beantwortet.
+Das Cockpit ist radikal gestrafft: **eine Spalte, eine Aufgabe.** Kein Kommentar-Browser, keine Tabs, keine Sortierung, keine Suche und keine zusätzlichen Link-/Autor-Listen — die Kommentare stehen bereits direkt hinter dem Modal auf mydealz. Das Dashboard beantwortet nur noch die Fragen, die der Thread selbst nicht beantwortet.
 
 Das Overlay folgt dem **DIN-BriefNEO-Muster**: kein neuer Tab, sondern ein `<dialog>` über der Deal-Seite (Inhalt im `iframe`, Lesebreite max. 820 px). **Esc**, ein **Klick auf den Backdrop** und der **✕-Button** schließen es; während der Öffnung ist der Seiten-Scroll gesperrt.
 
@@ -89,10 +93,10 @@ Die Kacheln sind reine Anzeige — kein Klickfilter, kein verstecktes Interaktio
 
 Sechs Schnell-Prompts als 3×2-Raster — **Zusammenfassung**, **Stimmung**, **Offene Fragen**, **Beste Kommentare**, **Probleme**, **Lohnt sich?** — plus ein Freitextfeld für eigene Fragen an den **gesamten Thread**. Die Antwort erscheint im Ausgabefeld und lässt sich mit dem **📋-Button** direkt kopieren.
 
-Fallback-Kette:
+Anbieterwahl über das Key-Präfix:
 
 ```text
-Chrome On-Device AI (LanguageModel / Assistant)  →  Gemini API-Key aus dem Popup  →  klare Fehlermeldung
+Groq (gsk_…) / OpenAI (sk-…) / Gemini (AIza…)  →  klare Fehlermeldung bei fehlendem oder unbekanntem Key
 ```
 
 Bei Threads mit mehr als 250 relevanten Kommentaren läuft automatisch **Map-Reduce**: Batches à 40 werden einzeln zusammengefasst, die Zusammenfassungen bilden den Kontext für die finale Analyse — statt 20k Zeichen Rohmaterial in ein Modell zu stopfen.
@@ -173,53 +177,63 @@ Kommentar; LLMs lesen die Matrix zeilenweise, ohne Objektgrenzen zu suchen.
 | **Mensch** | Markdown (`.md`) | Überschriften, Zitate, Emojis, Einrückung und 🔗-Links ergeben eine lesbare visuelle Hierarchie — dafür ist Kontextbreite kein Kostentreiber |
 | **KI / LLM** | Columnar-JSON (`.json`) | Maximale Token-Effizienz: Schema einmal, Daten als Tupel, **rund 65 % Token-Ersparnis** gegenüber dem Objektbaum — mehr Thread passt ins Kontextfenster |
 
-Die Columnar-Matrix wird beim direkten Thread-Export (💾 **JSON** im
-In-Page-Widget) erzeugt. Die Cockpit-Zelle **💾 Download .json** liefert
-denselben Thread als vollständigen Payload (`_llm`, `meta`, `stats`,
-`comments`) — für Weiterverarbeitung, die Metadaten und Aggregrate braucht.
+Die Columnar-Matrix wird sowohl beim Thread-Export (💾 **JSON** im
+In-Page-Widget) als auch beim Listing-Export (UC1) erzeugt: Kommentare als
+`comments`-Matrix, Deals als `deals`-Matrix mit eigenem `DEAL_COLUMNS`-Vertrag.
+Die Cockpit-Zelle **💾 Download .json** liefert denselben Thread als vollständigen
+Payload (`_llm`, `meta`, `stats`, `comments`) — für Weiterverarbeitung, die
+Metadaten und Aggregrate braucht. Das Thread-Markdown enthält ein
+Inhaltsverzeichnis mit Ankern für Deal-Beschreibung, Deal-Scan und den
+Eltern-Kind-Kommentarbaum.
 
 ---
 
 ## Repository-Struktur
 
-Drei Ordner, keine Build-Stufe. `manifest.json` und `service-worker.js` liegen bewusst in der Wurzel, weil MV3 sie dort erwartet:
+Fünf Ordner, keine Build-Stufe. `manifest.json` und `service-worker.js` liegen bewusst in der Wurzel, weil MV3 sie dort erwartet:
 
 ```text
 MydealzExporter/
 ├── manifest.json
 ├── service-worker.js
 ├── content/
+│   ├── shared.js
 │   ├── content.js
 │   └── listing.js
+├── adblock/
+│   ├── adblock.js
+│   └── rules.json
 ├── ui/
 │   ├── dashboard.html
 │   ├── dashboard.js
 │   ├── popup.html
 │   └── icon16.png · icon48.png · icon128.png
+├── docs/
+│   └── data_insights.md · review_grok.md · AI-AGENTS-CLI.md
 └── tools/
     ├── health-check.mjs
     ├── repo-map-check.mjs
-    ├── deal-schema-map.json
-    └── EAST-WEST-MAP.md
+    └── deal-schema-map.json
 ```
 
 | Pfad | Rolle |
 |---|---|
-| `content/content.js` | UC2: GraphQL-Kommentar-Walker, Reply-Ausklappen, In-Page-Widget und `<dialog>`-Rahmen; enthält den `shared-bootstrap` |
-| `content/listing.js` | UC1: Listing-Widget, GraphQL-Chunking, AJAX-Folgeseiten, Markdown; derselbe `shared-bootstrap`-Block |
+| `content/shared.js` | Gemeinsamer Bootstrap: Link-Extraktion, `fetchWithRetry`, `getCsrf`, `downloadFile`, `commentScore`; wird per Manifest vor `content.js`/`listing.js` geladen |
+| `content/content.js` | UC2: GraphQL-Kommentar-Walker, Reply-Ausklappen, In-Page-Widget und `<dialog>`-Rahmen |
+| `content/listing.js` | UC1: Listing-Widget, GraphQL-Chunking, AJAX-Folgeseiten, Markdown |
+| `adblock/adblock.js` · `adblock/rules.json` | UC3: Adblock/Tracking-Block (DOM-Hide + `declarativeNetRequest`) |
 | `ui/dashboard.html` | Markup und CSS des einspaltigen Cockpits |
 | `ui/dashboard.js` | Cockpit-Logik: Header, Deal-Scan, KI, Export — und `initPopupSettings()` für das Popup |
-| `ui/popup.html` | Popup zum Setzen des Gemini-API-Keys (lädt `ui/dashboard.js`, kein eigenes `popup.js`) |
+| `ui/popup.html` | Popup zum Setzen des KI-API-Keys (lädt `ui/dashboard.js`, kein eigenes `popup.js`) |
 | `ui/icon16.png` · `icon48.png` · `icon128.png` | Icon-Satz für Manifest, Action und Cockpit-Header |
 | `tools/health-check.mjs` | Health-Check: Code-/Manifest-Gates, Script-Auflösung, GraphQL-/DOM-Drift (`--offline` nur statisch) |
-| `tools/repo-map-check.mjs` | Budget-Gate: AGENTS.md ≤ 70 und map.md ≤ 100 Zeilen, Module 15–40 KiB, `shared-bootstrap` byte-identisch |
+| `tools/repo-map-check.mjs` | Budget-Gate: AGENTS.md ≤ 70 und map.md ≤ 100 Zeilen, Module 15–40 KiB, `shared.js`-Reihenfolge, `adblock/rules.json` |
 | `tools/deal-schema-map.json` | Soll-Feldliste (16 Felder) für Drift-Checks |
-| `tools/EAST-WEST-MAP.md` | Schema-Matrix DOM vs. GraphQL inklusive Feldzuordnung und Drift-Notizen |
 | `service-worker.js` | Einziger Service Worker: nimmt den Export-Payload entgegen und legt ihn in `chrome.storage.session` ab |
 | `manifest.json` | Permissions, Content-Script-Matches, Service Worker, Popup, Icons |
-| `docs/` | Dokumentations-Verzeichnis (`data_insights.md`, `review_grok.md`, `methodik.md`, `AI-AGENTS-CLI.md`) |
+| `docs/` | Dokumentations-Verzeichnis (`data_insights.md`, `review_grok.md`, `AI-AGENTS-CLI.md`) |
 
-Das Wurzelverzeichnis enthält strikt die Einstiege (`README.md`, `AGENTS.md`, `map.md`, `CLAUDE.md`, `GEMINI.md`, `manifest.json`, `service-worker.js`). Vertiefende Doku wohnt in `docs/`. Die vier Kern-Verzeichnisse lauten `content/`, `ui/`, `tools/` und `docs/`.
+Das Wurzelverzeichnis enthält strikt die Einstiege (`README.md`, `AGENTS.md`, `map.md`, `CLAUDE.md`, `GEMINI.md`, `manifest.json`, `service-worker.js`). Vertiefende Doku wohnt in `docs/`. Die fünf Kern-Verzeichnisse lauten `content/`, `adblock/`, `ui/`, `tools/` und `docs/`.
 
 ---
 
@@ -229,7 +243,7 @@ Das Wurzelverzeichnis enthält strikt die Einstiege (`README.md`, `AGENTS.md`, `
 
 Jede Content-/UI-JS-Datei liegt zwischen **15 und 40 KiB** (≈300–800 Zeilen). Das ist keine Ästhetik, sondern eine Kostenrechnung: eine Datei unter 5 KiB erzeugt beim Lesen, Patchen und Testen jeweils einen eigenen Tool-Call samt Kontext-Hop, ohne selbst Verhalten zu tragen — ein *Shallow Module*.
 
-Zero-Build heißt: Content-Scripts können keine ES-Module importieren. Statt einer Mini-Datei liegt der gemeinsame Bootstrap (Link-Extraktion + `fetchWithRetry`) deshalb **byte-identisch** als `// #region shared-bootstrap` in `content/content.js` und `content/listing.js`. `tools/repo-map-check.mjs` vergleicht die Region bei jedem Lauf und schlägt bei Drift fehl; dieselbe Prüfung erzwingt die 15–40-KiB-Grenze.
+Zero-Build heißt: Content-Scripts können keine ES-Module importieren. Der gemeinsame Bootstrap (Link-Extraktion, `fetchWithRetry`, `getCsrf`, `downloadFile`, `commentScore`) liegt deshalb **einmal** in `content/shared.js`; `manifest.json` lädt ihn vor `content/content.js` und `content/listing.js` in dieselbe isolated world. `tools/repo-map-check.mjs` prüft diese Ladereihenfolge, die 15–40-KiB-Grenze, `adblock/rules.json` und die Zeilenbudgets.
 
 Das Popup hat kein eigenes `popup.js`: `ui/popup.html` lädt `ui/dashboard.js`, und der DOM-Zweig `initPopupSettings()` bedient die Key-Eingabe. Grund ist eine harte Plattformgrenze — **MV3 verbietet Inline-Scripts in `extension_pages`** (`script-src` darf nur `'self'`, `'none'`, `'wasm-unsafe-eval'` enthalten; CSP-Hashes sind ebenfalls nicht erlaubt). Ein Inline-Script würde also stillschweigend nie ausgeführt; das Einbetten in ein bestehendes tiefes UI-Modul löst dieselbe Aufgabe ohne Shallow File.
 
@@ -262,7 +276,7 @@ query($filter: CommentFilter!, $limit: Int, $page: Int) {
 
 ### Datenquellen statt CSS-Geräte
 
-Die Extension liest mydealz' strukturierte Datenlayer, nicht styling-abhängige Klassen:
+Die Extension liest mydealz' strukturierte Datenlayer, nicht styling-abhängige Klassen. Deal-Metadaten kommen primär aus der GraphQL-Thread-Query; DOM bleibt nur als `data-t`-Fallback für den Notfall:
 
 | Quelle | Genutzt für |
 |---|---|
@@ -276,8 +290,9 @@ Die Extension liest mydealz' strukturierte Datenlayer, nicht styling-abhängige 
 ## Datenschutz
 
 - Alle Daten bleiben auf deinem Gerät: Export-Payload läuft über den Service Worker ins Cockpit, keine Server-Kommunikation außer zu mydealz selbst
-- Cloud-Gemini ist **opt-in** und nur Fallback — der API-Key liegt in `chrome.storage.local`
-- Die Extension sammelt nichts, trackt nichts, hat keine externen Hosts außer `generativelanguage.googleapis.com` (nur für den Fallback-Pfad)
+- KI-Aufrufe sind **opt-in**: Der API-Key (Groq/OpenAI/Gemini) liegt ausschließlich in `chrome.storage.local`; erst ein KI-Klick sendet Deal-/Kommentartext an den gewählten Anbieter
+- Hosts: `www.mydealz.de` (Scraping), `generativelanguage.googleapis.com`, `api.groq.com`, `api.openai.com` (nur KI-Aufrufe mit eigenem Key) — sonst keine externen Hosts
+- UC3 Adblock/Tracking-Block entfernt Werbung und Tracker auf mydealz (digitale Selbstverteidigung); die Extension sammelt dabei selbst keine Daten
 
 ---
 
@@ -290,8 +305,8 @@ Konsequenz: **nutzen auf eigenes Risiko** (persönliche Nutzung, sinnvolles Temp
 ## Bekannte Grenzen
 
 - **Verborgene Replies:** Sehr tiefe Reply-Bäume kann die API deckeln (`_hiddenReplies`-Feld zeigt die Anzahl transparent im Cockpit)
-- **Rate-Limit bei HTTP 200 + HTML:** mydealz liefert bei Drosselung gelegentlich HTML statt JSON — wird aktuell als kryptischer Fehler geworfen (bekanntes Ticket, siehe `data_insights.md`)
-- **KI on-device:** `LanguageModel`/`Assistant` sind Chrome-Preview — Verfügbarkeit hängt von Version/Hardware ab, der Cloud-Fallback fängt es auf
+- **Rate-Limit bei HTTP 200 + HTML:** mydealz liefert bei Drosselung gelegentlich HTML statt JSON — `fetchWithRetry` erkennt das als transientes Problem und wiederholt mit Backoff
+- **KI nur mit API-Key:** Groq (`gsk_…`), OpenAI (`sk-…`) oder Gemini (`AIza…`) im Popup hinterlegen; ohne gültigen Key erscheint eine klare Fehlermeldung (kein On-Device-Fallback)
 - **Gutscheine/Diskussionen:** Preis-/Händler-Felder sind dort naturgemäß `null`
 - **Preis-Felder sind Community-Eintragungen:** `price`/`discountPct` sind das, was der Poster eingetippt hat — auf Freebies- und Coupon-Threads fehlen sie vollständig (Feldabdeckung je Kategorie 55–80 %), gelegentlich weichen sie vom Titeltext ab. Der Titel bleibt die menschenlesbare Quelle der Wahrheit
 
@@ -304,7 +319,7 @@ Konsequenz: **nutzen auf eigenes Risiko** (persönliche Nutzung, sinnvolles Temp
 - `AGENTS.md` · `map.md` — Verhaltensvertrag und Task-to-File-Navigation für Agenten
 - `docs/AI-AGENTS-CLI.md` — Entwickler-Workflow (Extension laden, DevTools-MCP, Systemprompt)
 - `tools/health-check.mjs` — Health-Check über alle vier Säulen (`--offline` für die statischen Gates)
-- `tools/repo-map-check.mjs` — Budget- und Modul-Gate (15–40 KiB, `shared-bootstrap`)
+- `tools/repo-map-check.mjs` — Budget- und Modul-Gate (15–40 KiB, `shared.js`-Ladereihenfolge, `adblock/rules.json`)
 
 ## Inspiration & Credits
 

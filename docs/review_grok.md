@@ -2,7 +2,7 @@
 status: completed
 type: report
 tags: [architecture, review, grok]
-summary: "Externe Architektur-Gegenprüfung von Grok (2026-09-04): Ist-Zustand, zwei Use-Cases, Risiken und Empfehlungen."
+summary: "Externe Architektur-Gegenprüfung von Grok (2026-09-04): Ist-Zustand, drei Use-Cases (inkl. UC3 Adblock/Tracking), Risiken und Empfehlungen."
 sections: [1-was-das-repo-wirklich-ist, 2-ist-zustand-hart, 3-was-von-din-briefneo-uebertragbar-ist, 4-zielarchitektur-klein, 5-side-panel-konkreter-schnitt, 6-on-device-ai-welche-api-wofuer, 7-was-ihr-nicht-bauen-sollt, 8-bugs-die-vor-features-weg-muessen, 9-mini-reihenfolge, 10-urteil, 11-eingefrorene-use-cases, 12-stack-grenze-html-css-first-kein-python, 13-die-chrome-links-zuordnung, 14-gegenpruefung-externes-review-v16-2, 15-verbindlicher-satz]
 ---
 
@@ -12,7 +12,8 @@ sections: [1-was-das-repo-wirklich-ist, 2-ist-zustand-hart, 3-was-von-din-briefn
 **Autor:** Grok (xAI)  
 **Repo:** `grapefruit89/MydealzExporter` (privat)  
 **Branch:** `master` (Default; kein `main`)  
-**Scope:** Ist-Zustand + zwei Use-Cases + Gegenpruefung eines externen Reviews  
+**Scope:** Ist-Zustand + drei Use-Cases (inkl. UC3 Adblock/Tracking als digitale Selbstverteidigung) + Gegenpruefung eines externen Reviews
+
 **Nicht:** Code aendern in diesem Commit
 
 Referenzen:
@@ -39,10 +40,11 @@ ui/dashboard.*         Analyse + KI + Download
 data_insights.md       GraphQL-Eigenheiten (threadId, repliesPreview)
 ```
 
-Zwei Produkte in einer Extension:
+Drei Produkte in einer Extension:
 
 1. Listen-Export (JSON)
 2. Deal-Kommentarbaum + Dashboard + KI-Zusammenfassung
+3. Adblock & Tracking-Block (UC3, digitale Selbstverteidigung)
 
 Der wertvolle Kern ist der GraphQL-Walker in `content.js`
 (`threadId` + `mainCommentId`, Preview vs. Nachladen, Batch-30).
@@ -272,12 +274,13 @@ Zusammenfassung on-device, Cloud nur als Netz.
 
 ## 11. Eingefrorene Use-Cases
 
-Genau zwei. Kein dritter.
+Genau drei. Kein vierter.
 
 ```text
 Seite
   ├─ Uebersicht  →  Use-Case 1  →  JSON (optional MD)
-  └─ Deal       →  Use-Case 2  →  Filter  →  JSON | MD  →  On-Device KI
+  ├─ Deal       →  Use-Case 2  →  Filter  →  JSON | MD
+  └─ jede Seite →  Use-Case 3  →  Adblock/Tracking-Block (digitale Selbstverteidigung)
 ```
 
 ### Use-Case 1 — Uebersichtsseite
@@ -324,6 +327,14 @@ Cloud-Gemini nur wenn `availability !== available`.
 
 Side Panel ist nur die Huelle fuer UC2 (Deal bleibt sichtbar).
 Der Scraper bleibt der Kern.
+
+### Use-Case 3 — Adblock & Tracking-Block
+
+**Soll:** Werbung und Tracker auf mydealz blocken — digitale Selbstverteidigung.
+
+**Ist:** `adblock/adblock.js` (DOM-Hide, `document_start`) und `adblock/rules.json`
+(`declarativeNetRequest`) blocken Ad-/Tracking-Domains. Bewusst eigenstaendig
+unter `adblock/`, damit die Filter unveraendert weiterverwendet werden koennen.
 
 ---
 
@@ -386,7 +397,7 @@ Deal-Seite
 
 Was nicht gebraucht wird:
 
-- dritter Use-Case
+- vierter Use-Case
 - KI auf der Uebersichtsseite
 - Foundation / DIN-Copy
 - React nur fuers Panel
@@ -482,7 +493,7 @@ Ohne 6 frisst das Modell Witz-Threads.
 ### Einschaetzung in einem Satz
 
 Das externe Review ist ein solides **Code-Quality-Review einer fertigen v16.2**.
-Es ist kein **Produkt- und Zielarchitektur-Review** fuer die zwei Use-Cases.
+Es ist kein **Produkt- und Zielarchitektur-Review** fuer die drei Use-Cases.
 Deshalb nicht als Bau-Backlog uebernehmen. Die Reihenfolge bleibt §9.
 
 | Review-Empfehlung | Uebernehmen? |
@@ -500,9 +511,10 @@ Deshalb nicht als Bau-Backlog uebernehmen. Die Reihenfolge bleibt §9.
 ## 15. Verbindlicher Satz
 
 ```text
-Zwei Use-Cases.
+Drei Use-Cases.
 UC1 = Listen-JSON inkl. Beschreibung (ist weitgehend da).
 UC2 = Deal-Beschreibung + Kommentare → Filter → JSON|MD → Summarizer.
+UC3 = Adblock & Tracking-Block (digitale Selbstverteidigung).
 JS nur fuer Daten und Modell-Call.
 Kein Python in der Extension.
 Kein neues Atom, kein Framework.

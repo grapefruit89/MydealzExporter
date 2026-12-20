@@ -5,7 +5,7 @@
 <title>MyDealz AI Exporter</title>
 <style>
 *,*::before,*::after{box-sizing:border-box}
-:root{--bg:#0f172a;--surface:#1e293b;--surface2:#273347;--border:#334155;--accent:#22c55e;--accent2:#3b82f6;--danger:#ef4444;--warn:#f59e0b;--text:#e2e8f0;--muted:#94a3b8;--like:#3b82f6;--helpful:#f59e0b;--funny:#a855f7;--r:10px}
+:root{--bg:#0f172a;--surface:#1e293b;--surface2:#273347;--border:#334155;--accent:#22c55e;--accent2:#3b82f6;--warn:#f59e0b;--text:#e2e8f0;--muted:#94a3b8;--r:10px}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 'Inter',system-ui,sans-serif}
 /* Einspaltiges Cockpit: alles untereinander, feste Lesebreite */
 .cockpit{max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:16px;padding:20px}
@@ -32,10 +32,8 @@ body.mde-embedded .modal-close{display:inline-flex}
 .stat-card.author-card{border-color:#a1620740}
 .stat-card.author-card .stat-num{color:#d97706}
 .stat-num{font-size:20px;font-weight:800;color:var(--accent);line-height:1.2}
-.stat-card.warn .stat-num{color:var(--warn)}
 .stat-lbl{font-size:10px;color:var(--muted);margin-top:2px}
 .filter-notice { display: flex; align-items: flex-start; gap: 8px; background: rgba(37,99,235,.08); border-left: 3px solid #2563EB; border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.45; color: var(--text); margin-top: 12px; }
-.filter-notice strong { color: #2563EB; }
 .warn-note{margin:12px 0 0;padding:8px 12px;font-size:12px;color:var(--warn);background:#292106;border:1px solid #f59e0b40;border-radius:8px}
 .prompt-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
 .ai-prompt-btn{padding:10px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);color:var(--text);font-size:12px;font-weight:600;cursor:pointer;text-align:left;line-height:1.4;transition:.15s}
@@ -51,6 +49,7 @@ body.mde-embedded .modal-close{display:inline-flex}
 .btn-secondary{background:var(--surface2);border:1px solid var(--border);color:var(--text)}
 .btn-secondary:hover{background:var(--surface);border-color:var(--accent2);color:var(--accent2)}
 .ai-output-wrap{position:relative}
+.ai-disclaimer{font-size:11px;color:#94A3B8;margin:10px 0 0;line-height:1.45}
 #ai-output{background:var(--bg);border:1px solid var(--border);border-radius:var(--r);padding:16px 48px 16px 16px;min-height:180px;white-space:pre-wrap;font-size:14px;line-height:1.7}
 #ai-copy-btn{position:absolute;top:8px;right:8px;font-size:11px;padding:5px 10px}
 .export-grid-2x2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -95,6 +94,7 @@ body.mde-embedded .modal-close{display:inline-flex}
       <div id="ai-output">Wähle eine Analyse oben oder stelle eine eigene Frage.</div>
       <button class="btn btn-secondary" id="ai-copy-btn" title="Antwort kopieren">📋</button>
     </div>
+    <p class="ai-disclaimer">Hinweis: Dieses Tool stellt nur die Verbindung zu deinem KI-Endpunkt bereit. Für Inhalte, Ergebnisse und Kosten der Anfrage beim Anbieter bist du selbst verantwortlich.</p>
   </section>
 
   <section class="card export-box">

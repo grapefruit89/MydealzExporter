@@ -64,10 +64,14 @@ console.log(`${C.bold}1. Code- und Manifest-Integrität${C.reset}`);
 let schemaMap = null;
 try {
   const jsFiles = [
+    'content/shared.js',
     'content/content.js',
     'content/listing.js',
+    'adblock/adblock.js',
     'service-worker.js',
-    'ui/dashboard.js'
+    'ui/dashboard.js',
+    'tools/repo-map-check.mjs',
+    'tools/health-check.mjs'
   ];
   for (const f of jsFiles) {
     const fullPath = path.join(REPO_ROOT, f);
@@ -103,9 +107,9 @@ try {
   }
   pass(`Manifest V3 valide (v${manifest.version}, Content-Scripts vorhanden)`);
 
-  // Cockpit-/Modul-Gate (Budget, 15–40 KiB, shared-bootstrap-Identität)
+  // Cockpit-/Modul-Gate (Budget, 15–40 KiB, shared.js-Ladereihenfolge, adblock/rules.json)
   execSync(`node "${path.join(REPO_ROOT, 'tools/repo-map-check.mjs')}"`, { stdio: 'pipe' });
-  pass('Cockpit-/Modul-Gate grün (Budgets, 15–40 KiB, shared-bootstrap)');
+  pass('Cockpit-/Modul-Gate grün (Budgets, 15–40 KiB, shared.js, adblock/rules.json)');
 
   // Schema-Map
   const schemaMapPath = path.join(REPO_ROOT, 'tools/deal-schema-map.json');

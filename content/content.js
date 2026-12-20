@@ -1,123 +1,6 @@
 'use strict';
 /* content.js – Deal-Seiten-Exporter (UC2): /deals/*, /gutscheine/*, /diskussion/*
    Alle Kommentare via GraphQL inkl. Replies; mainCommentId+threadId umgeht das API-Limit. */
-
-// #region shared-bootstrap
-/* ── Shared Bootstrap — identisch in content/content.js und content/listing.js ──
-   Zero-Build: Content-Scripts können keine ES-Module importieren. Statt einer
-   Mini-Datei (<5 KB, Shallow Module) liegt dieser Block wortgleich in beiden
-   Bundles. tools/repo-map-check.mjs vergleicht die Region byte-genau und
-   schlägt bei Drift fehl. [anchor:deep-modules] */
-
-/* Link-Extraktion (UC1 + UC2): innerText verliert hrefs — hier werden sie
-   gesammelt: dedupliziert, absolut, javascript:/Anker raus. mydealz-Cloaking
-   aufheben: bei /visit/-Redirects steckt die echte Ziel-URL oft im title. */
-function extractLinks(html) {
-  if (!html) return [];
-  const tmp = new DOMParser().parseFromString(html, 'text/html').body;
-  const out = [];
-  const seen = new Set();
-  for (const a of tmp.querySelectorAll('a[href]')) {
-    const href = (a.getAttribute('href') || '').trim();
-    if (!href || href.startsWith('#') || href.toLowerCase().startsWith('javascript:')) continue;
-    let url = /^https?:\/\//i.test(href) ? href : new URL(href, location.origin).href;
-
-    if (url.includes('/visit/')) {
-      const t = (a.getAttribute('title') || '').trim();
-      const target = /^https?:\/\//i.test(t) ? t
-        : (/^[\w.-]+\.[a-z]{2,}(\/|$|\?)/i.test(t) ? 'https://' + t : null);
-      if (target) url = target;
-    }
-
-    if (seen.has(url)) continue;
-    seen.add(url);
-    out.push({ text: (a.textContent || '').trim().slice(0, 120) || null, url });
-  }
-  return out;
-}
-
-/* Fetch mit Retry/Backoff (UC1 + UC2) — die EINZIGE Fetch-Route.
-   Standard: 800→1600 ms, 2 Extra-Versuche. Persistent (UC2-Thread-Export):
-   adaptiv 10 s × 1,25^k, Retry-After schlägt Eigen-Backoff, Hard-Cap 5,
-   sichtbarer Sekunden-Countdown. Force-Retry: FETCH_WAIT.skip = true. */
-const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
-const RETRY_MAX_ATTEMPTS = 2;      // Standard: Extra-Versuche zusätzlich zum ersten
-const RETRY_BASE_DELAY_MS = 800;
-const PERSISTENT_ATTEMPTS = 5;     // Hard-Cap im persistenten Modus
-const PERSISTENT_DELAY_SEC = 10;   // Startverzögerung im persistenten Modus
-const PERSISTENT_FACTOR = 1.25;    // Wachstumsfaktor bei Folge-Limits
-
-const FETCH_WAIT = { active: false, skip: false };
-
-async function fetchWithRetry(url, options = {}, onProgress, expectJson = false, persistent = false) {
-  const maxAttempts = persistent ? PERSISTENT_ATTEMPTS : 1 + RETRY_MAX_ATTEMPTS;
-  const pathname = () => { try { return new URL(url, location.origin).pathname; } catch { return url; } };
-  let lastErr = null;
-  let lastRes = null;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    if (attempt > 0) {
-      // Server-Hinweis schlägt Eigen-Backoff
-      const retryAfter = parseInt(lastRes?.headers?.get('Retry-After') || '', 10);
-
-      if (persistent) {
-        // Adaptives Backoff mit sichtbarem Sekunden-Countdown
-        let remaining = Math.max(retryAfter || 0, Math.round(PERSISTENT_DELAY_SEC * Math.pow(PERSISTENT_FACTOR, attempt - 1)));
-        onProgress?.(`⚠️ Rate-Limit — Retry ${attempt}/${maxAttempts - 1}`);
-        FETCH_WAIT.active = true;
-        FETCH_WAIT.skip = false;
-        try {
-          while (remaining > 0 && !FETCH_WAIT.skip) {
-            onProgress?.(`⏳ Retry in ${remaining}s (Klick = sofort)`);
-            log.debug(`Retry ${attempt}/${maxAttempts} für ${pathname()}: noch ${remaining}s`);
-            await new Promise(r => setTimeout(r, 1000));
-            remaining--;
-          }
-        } finally {
-          FETCH_WAIT.active = false;
-        }
-      } else {
-        let delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt - 1);
-        if (retryAfter > 0) delay = Math.max(delay, retryAfter * 1000);
-        onProgress?.(`⏳ Retry in ${Math.round(delay / 1000)}s…`);
-        log.debug(`Retry ${attempt}/${maxAttempts} für ${pathname()}`);
-        await new Promise(r => setTimeout(r, delay));
-      }
-    }
-
-    let res;
-    try {
-      res = await fetch(url, options);
-    } catch (err) {
-      lastErr = err;                       // Netzwerkfehler → Retry
-      continue;
-    }
-    lastRes = res;
-
-    if (res.ok) {
-      if (expectJson) {
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        if (!ct.includes('json')) {
-          // 200 + HTML = Throttle/Block — als transientes Problem behandeln
-          lastErr = new Error('HTML statt JSON (Rate-Limit oder Block)');
-          continue;
-        }
-      }
-      return res;
-    }
-
-    if (RETRY_STATUS.has(res.status)) {
-      lastErr = new Error(`HTTP ${res.status}`);
-      continue;                            // weitere Versuche? for-Schleife entscheidet
-    }
-    // 403/404 → sofort werfen
-    throw new Error(`HTTP ${res.status}`);
-  }
-
-  throw lastErr || new Error('Fetch fehlgeschlagen');
-}
-// #endregion shared-bootstrap
-
 /* ── Columnar-Tuple-Matrix: einziger Serialisierer ([SSOT]).
    ui/dashboard.js liest nur payload.jsonString. */
 const COLUMNAR_COLUMNS = ['id', 'parentId', 'level', 'author', 'isAuthor', 'date', 'score', 'rx', 'edited', 'text'];
@@ -135,7 +18,7 @@ const LLM_GUIDE = {
     author: 'Verfasser',
     isAuthor: 'true = Dealersteller (Updates zu Preis/Code)',
     date: 'Zeitstempel',
-    score: 'Gewichteter Score (helpful*3 + replies*3 + like*2 + funny)',
+    score: 'Gewichteter Score (noteworthy*4 + helpful*3 + replies*3 + like*2 + funny)',
     rx: '[like, helpful, funny] Reaktionen getrennt',
     edited: 'true = Bearbeitet',
     text: 'Kommentartext'
@@ -147,7 +30,7 @@ function flattenToColumnar(comments) {
   const rows = [];
   const walk = c => {
     const rx = c.reactions || {};
-    const sc = (rx.helpful || 0) * 3 + (c.replyCount || 0) * 3 + (rx.like || 0) * 2 + (rx.funny || 0);
+    const sc = Number.isFinite(c.score) ? c.score : commentScore(c);
     rows.push([
       c.id,
       c.parentId || null,
@@ -199,6 +82,18 @@ const COMMENT_FIELDS = `
   reactionCounts { type count }
 `.trim();
 
+/* Live-verifizierte Thread-Felder (gegen health-check.mjs): einzige Quelle für Deal-Metadaten. */
+const THREAD_META_FIELDS = `
+  title price displayPrice nextBestPrice priceOff priceDiscount description url
+  shareableLink temperature commentCount isExpired publishedAt createdAt
+  user { username userId } merchant { merchantId merchantName }
+  mainImage { uid path }
+  mainGroup { threadGroupId threadGroupName threadGroupUrlName }
+  groupsPath { threadGroupId threadGroupName threadGroupUrlName }
+  shipping { isFree price } updatedAt voucherCode temperatureLevel type
+  selectedLocations { isNational }
+`.trim();
+
 const log = {
   _style: 'background:#16a34a;color:#fff;font-weight:700;padding:2px 6px;border-radius:4px;',
   info(msg, ...args) {
@@ -228,20 +123,10 @@ const GQL = {
     }
   `,
 
-  getXsrf() {
-    const meta = document.querySelector('meta[name="csrf-token"]');
-    if (meta?.content) return meta.content;
-    const m = document.cookie.match(/xsrf_t=([^;]+)/);
-    if (!m) return '';
-    let val = decodeURIComponent(m[1]);
-    if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
-    return val;
-  },
-
   get headers() {
     return {
       'Content-Type':     'application/json',
-      'X-CSRF-TOKEN':     this.getXsrf(),
+      'X-CSRF-TOKEN':     getCsrf(),
       'x-requested-with': 'XMLHttpRequest'
     };
   },
@@ -365,6 +250,20 @@ const GQL = {
     return result;
   },
 
+  /* Thread-Metadaten (Titel, Preis, Händler, Autor, Beschreibung ...) — autoritative Quelle. */
+  async fetchThread(threadId) {
+    if (!getCsrf()) throw new Error('Kein XSRF-Token - bitte einloggen!');
+    if (!/^\d+$/.test(String(threadId))) throw new Error('Ungültige Thread-ID');
+    const res = await fetchWithRetry('/graphql', {
+      method: 'POST',
+      headers: this.headers,
+      body: JSON.stringify({ query: `query { thread(threadId: { eq: ${Number(threadId)} }) { ${THREAD_META_FIELDS} } }` })
+    }, null, true);
+    const json = await res.json();
+    if (json.errors?.length) log.gqlHints(json.errors);
+    return json.data?.thread || null;
+  },
+
   /* Button-Vorschau: Kommentaranzahl erst nach Klick (kein Auto-Fetch beim Laden). */
 
   /* Seitenausfall ⇒ Partial-Export. */
@@ -407,7 +306,7 @@ const GQL = {
 
   /* Teilausfall ⇒ incomplete statt komplettem Verwerfen. */
   async fetchAll(threadId, onProgress, meta = null) {
-    if (!this.getXsrf()) throw new Error('Kein XSRF-Token - bitte einloggen!');
+    if (!getCsrf()) throw new Error('Kein XSRF-Token - bitte einloggen!');
 
     // 1. Top-Level (wirft nur bei komplettem Fehlschlag)
     const topLevel = await this.fetchTopLevel(threadId, onProgress);
@@ -539,6 +438,12 @@ function flattenComments(comments) {
   return out;
 }
 
+/* Schreibt den gemeinsamen Score einmal in jeden Knoten — Cockpit liest ihn nur noch. */
+function stampScores(comments) {
+  const walk = (c) => { if (!c) return; c.score = commentScore(c); (c.replies || []).forEach(walk); };
+  (comments || []).forEach(walk);
+}
+
 /* Setzt isAuthor + Autor-Statistiken. */
 function annotateAuthors(comments, meta) {
   const nodes = flattenComments(comments);
@@ -593,39 +498,104 @@ function getThreadId() {
   return m ? m[1] : null;
 }
 
-/* ── Deal-Metadaten aus DOM ── */
-function extractMetadata() {
-  const descEl = document.querySelector('div[data-t="description"]')
-    || document.querySelector('#threadDescriptionItemPortal .userHtml-content')
-    || document.querySelector('main [class*="userHtml-content"]');
-  const authorEl = document.querySelector('.threadItemCard-author .thread-user, .short-profile-target .thread-user');
-  const priceEl = document.querySelector('[class*="thread-price"]');
-  const nextPriceEl = document.querySelector('span[data-t="nextBestPrice"], span.text--lineThrough, span[class*="text--lineThrough"]');
-  const discountEl = document.querySelector('[data-t="discount"], div.textBadge--green, span.textBadge--green');
+/* ── Deal-Metadaten: primär GraphQL-Thread, DOM nur als data-t-Fallback ──
+   Keine CSS-Klassen als Vertrag mehr; data-t-Hooks und semantische Tags bleiben
+   als Notnagel, falls die Thread-Query einmal nichts liefert. */
+function extractMetadataDom() {
+  const descEl = document.querySelector('[data-t="description"]');
+  const titleEl = document.querySelector('[data-t="threadTitle"]');
+  const priceEl = document.querySelector('[data-t="threadPrice"]');
+  const nextPriceEl = document.querySelector('[data-t="nextBestPrice"]');
+  const discountEl = document.querySelector('[data-t="discount"]');
   const voucherEl = document.querySelector('input[data-t="voucherCode"], [data-t="voucherCode"]');
-  const timeEl = document.querySelector('span[data-t="timestamp"], span[title][class*="color--text-TranslucentSecondary"]');
+  const merchantEl = document.querySelector('a[data-t="merchantLink"]:not(.navMenu-link)');
+  const tempEl = document.querySelector('[data-t="voteTemp"]');
+  const expiredEl = document.querySelector('[data-t="expiredBadge"]');
+  const timeEl = document.querySelector('[data-t="timestamp"]');
+  const authorEl = document.querySelector('[data-t="userProfileLink"]');
+  const html = descEl?.innerHTML || '';
 
   return {
     threadId:      getThreadId(),
-    title:         document.querySelector('h1.thread-title')?.textContent?.trim()
+    title:         titleEl?.textContent?.trim()
+                   || document.querySelector('h1')?.textContent?.trim()
                    || document.title.split(' | ')[0].trim(),
     price:         priceEl?.textContent?.trim() || null,
     nextBestPrice: nextPriceEl?.textContent?.trim() || null,
     discount:      discountEl?.textContent?.trim() || null,
-    merchant:      document.querySelector('a[data-t="merchantLink"]:not(.navMenu-link), [class*="cept-merchant-name"]')?.textContent?.trim() || null,
+    merchant:      merchantEl?.textContent?.trim() || null,
     voucherCode:   voucherEl?.value || voucherEl?.textContent?.trim() || null,
-    temperature:   document.querySelector('.vote-temp')?.textContent?.trim() || null,
-    isExpired:     Boolean(document.querySelector('.thread--expired, [data-t="expiredBadge"], [class*="isExpired"]')),
-    createdAt:     timeEl?.getAttribute('title') || document.querySelector('time')?.getAttribute('datetime') || timeEl?.textContent?.trim() || null,
+    temperature:   tempEl?.textContent?.trim() || null,
+    isExpired:     Boolean(expiredEl),
+    createdAt:     timeEl?.getAttribute('title') || timeEl?.textContent?.trim()
+                   || document.querySelector('time[datetime]')?.getAttribute('datetime')
+                   || document.querySelector('time')?.textContent?.trim() || null,
     author:        authorEl?.textContent?.trim() || null,
     authorId:      authorEl?.getAttribute('data-user-id')
                    || authorEl?.querySelector?.('[data-user-id]')?.getAttribute('data-user-id')
                    || authorEl?.closest('[data-user-id]')?.getAttribute('data-user-id')
                    || null,
-    description:   descEl ? GQL.cleanText(descEl.innerHTML) : null,
-    links:         descEl ? extractLinks(descEl.innerHTML) : [],
+    descriptionHtml: html,
+    description:   html ? GQL.cleanText(html) : null,
+    links:         html ? extractLinks(html) : [],
     url:           window.location.href
   };
+}
+
+function fmtEur(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return `${n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+}
+
+function toIsoDate(value) {
+  if (value == null || value === '') return null;
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) return value;
+  const n = Number(value);
+  if (Number.isFinite(n)) return new Date(n < 1e12 ? n * 1000 : n).toISOString();
+  return String(value);
+}
+
+function metaFromThread(t, dom, threadId) {
+  const html = t.description || '';
+  let pct = t.priceDiscount;
+  if (pct == null && t.nextBestPrice != null && t.price != null && t.nextBestPrice > t.price) {
+    pct = Math.round((t.nextBestPrice - t.price) / t.nextBestPrice * 100);
+  }
+  return {
+    threadId:      threadId || dom.threadId,
+    title:         t.title || dom.title || null,
+    price:         t.displayPrice || fmtEur(t.price) || dom.price || null,
+    nextBestPrice: fmtEur(t.nextBestPrice) || dom.nextBestPrice || null,
+    discount:      pct != null ? `-${Math.abs(Number(pct))}%` : dom.discount || null,
+    merchant:      t.merchant?.merchantName || dom.merchant || null,
+    voucherCode:   t.voucherCode || dom.voucherCode || null,
+    temperature:   t.temperature != null ? `${Math.round(Number(t.temperature))}°` : dom.temperature || null,
+    isExpired:     t.isExpired ?? dom.isExpired ?? false,
+    createdAt:     toIsoDate(t.createdAt ?? t.publishedAt) || dom.createdAt || null,
+    author:        t.user?.username || dom.author || null,
+    authorId:      t.user?.userId != null ? String(t.user.userId) : dom.authorId || null,
+    description:   html ? GQL.cleanText(html) : dom.description || null,
+    links:         html ? extractLinks(html) : dom.links || [],
+    url:           t.shareableLink || t.url || dom.url || window.location.href,
+    shipping:      t.shipping?.isFree === true ? 'Kostenlos'
+                   : (t.shipping?.price != null ? fmtEur(t.shipping.price) : dom.shipping || null)
+  };
+}
+
+/* Metadaten aus GraphQL; DOM-Fallback nur wenn die Thread-Query scheitert. */
+async function extractMetadata(threadId, onProgress) {
+  const dom = extractMetadataDom();
+  if (!threadId) return dom;
+  onProgress?.('Deal-Metadaten…');
+  let thread = null;
+  try {
+    thread = await GQL.fetchThread(threadId);
+  } catch (err) {
+    log.error('Thread-Metadaten via GraphQL fehlgeschlagen — DOM-Fallback', err);
+  }
+  return thread ? metaFromThread(thread, dom, threadId) : dom;
 }
 
 /* ── Antworten ausklappen: DOM-Klick auf die echten Buttons ──
@@ -672,9 +642,10 @@ function countHiddenReplies() {
 /* Export-Satz (Meta, Kommentare, Stats) für Dashboard + Download */
 async function collectExport(threadId, onProgress) {
   if (!threadId) throw new Error('Kein Thread');
-  const meta = extractMetadata();
+  const meta = await extractMetadata(threadId, onProgress);
   const { comments, stats, incomplete } = await GQL.fetchAll(threadId, onProgress, meta);
   Object.assign(stats, annotateAuthors(comments, meta));
+  stampScores(comments);
   const jsonString = serializeColumnar(meta, stats, comments);
   return { meta, comments, stats, incomplete, jsonString };
 }
@@ -898,15 +869,7 @@ function injectButton() {
         .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 35) || 'deal';
       const filename = `${today}_mydealz-${slug}.json`;
 
-      const blob = new Blob([payload.jsonString], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      downloadFile(payload.jsonString, filename, 'application/json;charset=utf-8');
 
       if (payload.incomplete) {
         dlLbl().textContent = `⚠️ Teil: ${payload.stats.totalTopLevel}`;

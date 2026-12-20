@@ -1,4 +1,4 @@
-# MyDealz Adblock (eigenständiges Modul)
+# MyDealz Adblock (eigenständiges Modul, UC3 — digitale Selbstverteidigung)
 
 Entfernt Werbe- und Tracking-Boxen auf mydealz. Bewusst **nicht** im
 `content/`-Main-Code, damit es unverändert in eine künftige mydealz-Extension

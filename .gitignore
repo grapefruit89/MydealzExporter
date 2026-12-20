@@ -2,3 +2,6 @@ mydealz-export.json
 mydealz_export*.json
 mydealz_*.md
 .directory
+_metadata/
+.DS_Store
+_old/

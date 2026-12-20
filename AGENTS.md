@@ -27,19 +27,19 @@ summary: "Verhaltensvertrag: MV3-Vanilla-Invarianten, Zero-Polyfill-Chromium-Bas
    Das In-Page-Dashboard ist ein `<dialog>` mit `iframe` auf `ui/dashboard.html`; der
    Content-Script-Teil besitzt nur Rahmen, Backdrop und Schließen-Logik.
 5. **Eine Fetch-Route:** Jeder mydealz-Request läuft über `fetchWithRetry` im
-   `shared-bootstrap`-Block (`content/content.js` + `content/listing.js`, byte-identisch).
+   gemeinsamen `content/shared.js` (wird per Manifest vor `content.js`/`listing.js` geladen).
    Kein zweiter Retry-/Backoff-Mechanismus daneben.
 6. **Datenquellen statt CSS-Klassen:** GraphQL `/graphql`, `data-vue3`-Payloads, `data-t`-Hooks.
    Styling-Klassen sind kein Vertrag und taugen nicht als Selektor.
 7. **Keine neuen Hosts oder Permissions** ohne ausdrückliches Go; `manifest.json` ist die Liste.
-8. **Zwei Use-Cases, eingefroren:** Listing-Export (UC1) und Deal-/Kommentar-Export (UC2).
-   Neue Produktflächen nur nach Auftrag, siehe `docs/review_grok.md` §11.
+8. **Drei Use-Cases, eingefroren:** Listing-Export (UC1), Deal-/Kommentar-Export (UC2) und
+   Adblock/Tracking-Block (UC3, digitale Selbstverteidigung); Rest nur nach Auftrag, siehe `docs/review_grok.md` §11.
 9. **Tiefe Module, 15–40 KiB [anchor:deep-modules]:** Jede Content-/UI-JS-Datei liegt zwischen
-   15 und 40 KiB (≈300–800 Zeilen) — Ausnahme: `adblock/` ist bewusst klein und eigenständig (Reuse). Kleinere Shallow Modules kosten Tool-Call-Zersplitterung,
-   größere den Kontext-Hop. Zero-Build erlaubt keine Imports — gemeinsame Helfer stehen als
-   byte-identischer `shared-bootstrap`-Block in `content.js` und `listing.js`, nie in einer
-   Mini-Datei. Gate: `tools/repo-map-check.mjs`. Vorbild: John Ousterhout, *A Philosophy of
-   Software Design*: tiefe Module, schmale Schnittstelle, viel Verhalten dahinter.
+   15 und 40 KiB (≈300–800 Zeilen) — Ausnahmen: `adblock/` ist eigenständig, `content/shared.js`
+   ist der gemeinsame Bootstrap (≤ 40 KiB). Kleinere Shallow Modules kosten Tool-Call-Zersplitterung,
+   größere den Kontext-Hop. Zero-Build erlaubt keine Imports — gemeinsame Helfer stehen einmal in
+   `content/shared.js` (Manifest lädt es vor `content.js`/`listing.js`), nie in Duplikaten oder Mini-Dateien.
+   Gate: `tools/repo-map-check.mjs`. Vorbild: John Ousterhout, *A Philosophy of Software Design*: tiefe Module, schmale Schnittstelle, viel Verhalten dahinter.
 
 ## 2. Sicherheits- und Rate-Limit-Gates
 
@@ -53,9 +53,9 @@ summary: "Verhaltensvertrag: MV3-Vanilla-Invarianten, Zero-Polyfill-Chromium-Bas
 ## 3. Test, Lint, Verifikation
 
 ```bash
-for f in content/*.js service-worker.js ui/*.js; do node --check "$f" || exit 1; done
-node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8'))"
-node tools/repo-map-check.mjs          # Budget + 15–40 KiB + shared-bootstrap
+for f in content/*.js service-worker.js ui/*.js adblock/adblock.js tools/*.mjs; do node --check "$f" || exit 1; done
+node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8')); JSON.parse(require('fs').readFileSync('adblock/rules.json','utf8'))"
+node tools/repo-map-check.mjs && node tools/health-check.mjs --offline  # Gates
 npx --yes web-ext lint --source-dir .  # nur wenn web-ext verfügbar/gewollt
 ```
 
@@ -64,7 +64,7 @@ Kein `npm run dev`, kein Testframework — es gibt keins und es wird keins einge
 
 ## 4. Definition of Done
 
-1. `node --check` grün, `manifest.json` valides JSON, Modul-Gate grün.
-2. Bei Verhaltensänderung: `version` in `manifest.json` erhöhen (aktuell `17.20`).
+1. `node --check` grün, `manifest.json` + `adblock/rules.json` valides JSON, Modul-Gate grün.
+2. Bei Verhaltensänderung: `version` in `manifest.json` nach `JJ.MM.TT` setzen (z. B. `26.12.20`) — einzige Quelle.
 3. Nur die von der Aufgabe genannten Dateien geändert; Doku-Aufträge fassen **keinen** Quellcode an.
 4. Doku-Fakten (GraphQL-Eigenheiten) gehören nach `docs/data_insights.md`, nicht in den Chat.

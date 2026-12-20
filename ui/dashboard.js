@@ -70,13 +70,6 @@ For each entry provide:
 3. Verbindliches Endurteil: Clear recommendation in maximum 2 sentences.`
 };
 
-/* Score: noteworthy*4 + helpful*3 + replies*3 + like*2 + funny.
-   Reihenfolge = Signalwert: „wertvoll“ und Diskussion schlagen reine Likes. */
-function score(c) {
-  const r = c.reactions || {};
-  return (c.isNoteworthy ? 4 : 0) + (c.replyCount || 0) * 3 + (r.helpful || 0) * 3 + (r.like || 0) * 2 + (r.funny || 0);
-}
-
 function reactCount(c) {
   const r = c.reactions || {};
   return (r.like || 0) + (r.helpful || 0) + (r.funny || 0);
@@ -156,11 +149,13 @@ function initPopupSettings() {
 
   /* Präfix entscheidet über Anbieter und Endpoint. */
   const detectProvider = key => {
+    if (key.startsWith('sk-or-') || key.startsWith('sk-ant-')) return null;
     if (key.startsWith('gsk_')) return 'groq';
     if (key.startsWith('AIza')) return 'gemini';
     if (key.startsWith('sk-')) return 'openai';
     return null;
   };
+  const unsupportedKey = key => key.startsWith('sk-or-') || key.startsWith('sk-ant-');
 
   let currentKey = '';
   let seq = 0;        // entwertet veraltete Validierungen (Race-Schutz)
@@ -204,7 +199,10 @@ function initPopupSettings() {
 
   const validate = async key => {
     const provider = detectProvider(key);
-    if (!provider) { setStatus(FORMAT_HINT, ''); return; }
+    if (!provider) {
+      setStatus(unsupportedKey(key) ? '⚠️ OpenRouter-/Anthropic-Keys werden nicht unterstützt.' : FORMAT_HINT, '');
+      return;
+    }
     // OpenAI-kompatible Keys haben keinen einheitlichen Prüf-Endpoint:
     // Format genügt, die API meldet Fehler beim ersten Aufruf.
     if (provider === 'openai') {
@@ -219,7 +217,7 @@ function initPopupSettings() {
     try {
       const res = provider === 'groq'
         ? await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: 'Bearer ' + key } })
-        : await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key));
+        : await fetch('https://generativelanguage.googleapis.com/v1beta/models', { headers: { 'x-goog-api-key': key } });
       if (mine !== seq) return;
       if (!res.ok) { setStatus(`❌ Ungültig (HTTP ${res.status})`, 'err'); return; }
       currentKey = key;
@@ -266,7 +264,7 @@ function initPopupSettings() {
       }
     } else {
       seq++;   // laufende Prüfung für den alten Wert verwerfen
-      setStatus(FORMAT_HINT, '');
+      setStatus(unsupportedKey(key) ? '⚠️ OpenRouter-/Anthropic-Keys werden nicht unterstützt.' : FORMAT_HINT, '');
     }
   };
 
@@ -446,6 +444,31 @@ function buildMarkdown() {
   };
   (comments || []).forEach(indexSeq);
 
+  const links = collectLinks();
+  const updates = authorUpdates();
+
+  // Inhaltsverzeichnis: Sektionen + Eltern-Kind-Kommentarbaum mit Ankerlinks
+  const toc = [
+    '## Inhalt',
+    '',
+    '- [Deal-Beschreibung](#mde-beschreibung)',
+    '- [Deal-Scan](#mde-deal-scan)'
+  ];
+  if (links.length) toc.push('- [Links](#mde-links)');
+  if (updates.length) toc.push('- [Updates vom Dealersteller](#mde-updates)');
+  toc.push('- [Kommentare](#mde-kommentare)');
+  const tocComments = (list, depth) => {
+    for (const c of list || []) {
+      const seq = seqMap.get(String(c.id)) || c.id;
+      const indent = '  '.repeat(depth + 1);
+      const op = c.isAuthor ? ' **[OP]**' : '';
+      toc.push(`${indent}- [#${seq} @${mdCell(c.author || '?')}${op}](#k${seq})`);
+      tocComments(c.replies || [], depth + 1);
+    }
+  };
+  tocComments(comments || [], 0);
+  toc.push('');
+
   const lines = [
     '---',
     'status: active',
@@ -475,30 +498,29 @@ function buildMarkdown() {
     ...(deal.incomplete
       ? [`> ⚠️ **EXPORT UNVOLLSTÄNDIG** — Rate-Limit-Antwort. Gesichert: ${s.totalTopLevel ?? 0} Top-Level, ${s.totalRepliesVisible ?? 0} Replies.`, '']
       : []),
-    '## Deal-Beschreibung',
+    ...toc,
+    '## <a id="mde-beschreibung"></a>Deal-Beschreibung',
     '',
     formatDescription(meta.description),
     ''
   ];
 
-  const links = collectLinks();
   if (links.length) {
-    lines.push('', `### 🔗 Links (${links.length})`, '');
+    lines.push('', `## <a id="mde-links"></a>🔗 Links (${links.length})`, '');
     links.forEach(l => lines.push(`- @${mdCell(l.author || '?')}: [${mdInline(l.text || l.url).slice(0, 100)}](${l.url})`));
     lines.push('');
   }
 
   // Deal-Scan als autoritativer Zahlen-Block
-  lines.push('', '## Deal-Scan', '');
+  lines.push('', '## <a id="mde-deal-scan"></a>Deal-Scan', '');
   lines.push(`- **Diskussion:** ${s.totalTopLevel ?? 0} Top-Level · ${s.totalRepliesVisible ?? 0} Replies · Max-Tiefe: ${s.maxLevel || 0}`);
   lines.push(`- **Akteure:** ${s.authorCommentCount || 0} Beiträge vom Dealersteller [OP]`);
   lines.push(`- **Reaktionen gesamt:** 👍 ${r.like || 0} · 💡 ${r.helpful || 0} · 😄 ${r.funny || 0}`);
   if (s.totalHiddenReplies > 0) lines.push(`- ⚠ ${s.totalHiddenReplies} Replies verborgen`);
   lines.push('');
 
-  const updates = authorUpdates();
   if (updates.length) {
-    lines.push('', `### 📌 Updates vom Dealersteller (${updates.length})`, '');
+    lines.push('', `### <a id="mde-updates"></a>📌 Updates vom Dealersteller (${updates.length})`, '');
     updates.forEach(c => {
       const seq = seqMap.get(String(c.id)) || c.id;
       const ctx = c.level > 0 ? ` · Antwort auf [#${seqMap.get(String(c.parentId)) || c.parentId}]` : '';
@@ -508,7 +530,7 @@ function buildMarkdown() {
   }
 
   // Kommentare: Adaptiver Index (nur bei >25 Kommentaren), danach H3/H4-Hierarchie
-  lines.push('', '## Kommentare', '');
+  lines.push('', '## <a id="mde-kommentare"></a>Kommentare', '');
   const allCount = (comments || []).length;
   const topLevels = (comments || []).filter(c => !c.level || c.level === 0);
 
@@ -534,9 +556,9 @@ function buildMarkdown() {
     const relTime = compactTime(c.date);
 
     if (d === 0) {
-      lines.push('', `### #${seq} @${mdCell(c.author || '?')}${opTag} · ${relTime}${rxStr}${editedTag}`, '');
+      lines.push('', `### <a id="k${seq}"></a>#${seq} @${mdCell(c.author || '?')}${opTag} · ${relTime}${rxStr}${editedTag}`, '');
     } else {
-      lines.push('', `#### #${seq} @${mdCell(c.author || '?')}${opTag} (↳ #${parentSeq}) · ${relTime}${rxStr}${editedTag}`, '');
+      lines.push('', `#### <a id="k${seq}"></a>#${seq} @${mdCell(c.author || '?')}${opTag} (↳ #${parentSeq}) · ${relTime}${rxStr}${editedTag}`, '');
     }
     lines.push(c.text ? c.text.trim() : '*(geloescht)*');
     if (c._hiddenReplies) lines.push('', `*(+${c._hiddenReplies} verborgen)*`);
@@ -613,7 +635,7 @@ function commentLine(c, depth) {
 function relevantComments() {
   // Autor*in-Beiträge sind immer relevant — auch kurze Status-Updates.
   return [...(deal.comments || [])]
-    .sort((a, b) => score(b) - score(a))
+    .sort((a, b) => (b.score || 0) - (a.score || 0))
     .filter(c => c.isAuthor || (!c.deleted && (reactCount(c) >= 1 || c.replyCount >= 1 || (c.text || '').length >= 50)));
 }
 
@@ -657,6 +679,11 @@ async function callAI(prompt, ctx) {
   const apiKey = String(storageData?.apiKey || storageData?.geminiApiKey || '').trim();
   if (!apiKey) throw new Error('Kein API-Key hinterlegt. Bitte Gemini- oder Groq-Key im Extension-Popup eintragen.');
 
+  // OpenRouter/Anthropic nicht unterstützt (sk-or-/sk-ant- nicht als OpenAI routen).
+  if (apiKey.startsWith('sk-or-') || apiKey.startsWith('sk-ant-')) {
+    throw new Error('Nicht unterstütztes Key-Format (OpenRouter/Anthropic). Bitte Groq-, OpenAI- oder Gemini-Key verwenden.');
+  }
+
   // OpenAI-kompatibel: Groq (gsk_…) oder OpenAI (sk-…).
   if (apiKey.startsWith('gsk_') || apiKey.startsWith('sk-')) {
     const endpoint = apiKey.startsWith('gsk_')
@@ -687,11 +714,11 @@ async function callAI(prompt, ctx) {
   }
 
   if (apiKey.startsWith('AIza')) {
-    const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey),
+    const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
       {
         method: 'POST',
         signal: AbortSignal.timeout(60000),
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
           contents: [{ parts: [{ text: `${prompt}\n\n${ctx}` }] }]
