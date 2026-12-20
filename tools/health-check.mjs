@@ -76,7 +76,10 @@ try {
     'ui/dashboard.js',
     'tools/repo-map-check.mjs',
     'tools/platform-check.mjs',
-    'tools/health-check.mjs'
+    'tools/health-check.mjs',
+    'tools/tests/harness.mjs',
+    'tools/tests/run-tests.mjs',
+    'tools/tests/content-pure.test.mjs'
   ];
   for (const f of jsFiles) {
     const fullPath = path.join(REPO_ROOT, f);

@@ -53,18 +53,18 @@ summary: "Verhaltensvertrag: MV3-Vanilla-Invarianten, Zero-Polyfill-Chromium-Bas
 ## 3. Test, Lint, Verifikation
 
 ```bash
-for f in content/*.js content/platforms/*.js service-worker.js ui/*.js adblock/adblock.js tools/*.mjs; do node --check "$f" || exit 1; done
+for f in content/*.js content/platforms/*.js service-worker.js ui/*.js adblock/adblock.js tools/*.mjs tools/tests/*.mjs; do node --check "$f" || exit 1; done
 node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8')); JSON.parse(require('fs').readFileSync('adblock/rules.json','utf8'))"
-node tools/repo-map-check.mjs && node tools/platform-check.mjs && node tools/health-check.mjs --offline  # Gates
+node tools/tests/run-tests.mjs && node tools/repo-map-check.mjs && node tools/platform-check.mjs && node tools/health-check.mjs --offline  # Gates
 npx --yes web-ext lint --source-dir .  # nur wenn web-ext verfügbar/gewollt
 ```
 
 Manuell: `chrome://extensions` → Karte „Neu laden" → mydealz.de-Tab neu laden → Konsole fehlerfrei.
-Kein `npm run dev`, kein Testframework — es gibt keins und es wird keins eingeführt.
+Kein `npm run dev`, kein npm-Testframework — der minimale Zero-Dep-VM-Harness `tools/tests/` bleibt ohne Abhängigkeiten.
 
 ## 4. Definition of Done
 
-1. `node --check` grün, `manifest.json` + `adblock/rules.json` valides JSON, Modul-/Plattform-Gate grün.
+1. `node --check` grün, `manifest.json` + `adblock/rules.json` valides JSON, Unit-Tests + Modul-/Plattform-Gate grün.
 2. Bei Verhaltensänderung: `version` in `manifest.json` nach `JJ.MM.TT` setzen (z. B. `26.12.20`) — einzige Quelle.
 3. Nur die von der Aufgabe genannten Dateien geändert; Doku-Aufträge fassen **keinen** Quellcode an.
 4. Doku-Fakten (GraphQL-Eigenheiten) gehören nach `docs/data_insights.md`, nicht in den Chat.

@@ -234,6 +234,10 @@ MydealzExporter/
 │   ├── data_insights.md · review_grok.md · AI-AGENTS-CLI.md
 │   └── porting-pepper.md
 └── tools/
+    ├── tests/
+    │   ├── harness.mjs
+    │   ├── run-tests.mjs
+    │   └── content-pure.test.mjs
     ├── health-check.mjs
     ├── platform-check.mjs
     ├── repo-map-check.mjs
@@ -254,6 +258,8 @@ MydealzExporter/
 | `ui/icon16.png` · `icon48.png` · `icon128.png` | Icon-Satz für Manifest, Action und Cockpit-Header |
 | `tools/health-check.mjs` | Health-Check: Code-/Manifest-Gates, Script-Auflösung, GraphQL-/DOM-Drift (`--offline` nur statisch) |
 | `tools/platform-check.mjs` | Offline-Check der Registry-/Plugin-Schicht (mydealz-Profil, Formatierer, Fallback) |
+| `tools/tests/harness.mjs` · `tools/tests/run-tests.mjs` | Minimaler Zero-Dependency-VM-Harness und Test-Runner (Konzepttransfer aus `mydealz-Managergpt`, an die Zero-Build-Ladereihenfolge angepasst) |
+| `tools/tests/content-pure.test.mjs` | Regressionstests: Profil-Routen, `data-vue3`-Parser, Thread-ID-Fallback, Columnar-Exporte, Markdown, Thread-State |
 | `tools/repo-map-check.mjs` | Budget-Gate: AGENTS.md ≤ 70 und map.md ≤ 100 Zeilen, Module 15–40 KiB, `shared.js`-Reihenfolge, `adblock/rules.json` |
 | `tools/deal-schema-map.json` | Soll-Feldliste (16 Felder) für Drift-Checks |
 | `service-worker.js` | Einziger Service Worker: nimmt den Export-Payload entgegen und legt ihn in `chrome.storage.session` ab |
@@ -261,6 +267,14 @@ MydealzExporter/
 | `docs/` | Dokumentations-Verzeichnis (`data_insights.md`, `review_grok.md`, `AI-AGENTS-CLI.md`, `porting-pepper.md`) |
 
 Das Wurzelverzeichnis enthält strikt die Einstiege (`README.md`, `AGENTS.md`, `map.md`, `CLAUDE.md`, `GEMINI.md`, `manifest.json`, `service-worker.js`). Vertiefende Doku wohnt in `docs/`. Die fünf Kern-Verzeichnisse lauten `content/`, `adblock/`, `ui/`, `tools/` und `docs/`.
+
+### Unit-Tests (Zero-Build-VM-Harness)
+
+```bash
+node tools/tests/run-tests.mjs   # alle *.test.mjs unter tools/tests/
+```
+
+Der Harness lädt die Content-Dateien in Manifest-Ladereihenfolge in einen isolierten `vm`-Kontext (gemeinsamer Scope wie im Browser-Bundle) und arbeitet ohne npm, Build oder Browser. Abgedeckt sind aktuell: Plattformprofil-Routen (`isListingPage`), `data-vue3`-/`ThreadListCardDeal`-Parsing, `getThreadIds()`-Fallback, Columnar-JSON (Deals + Kommentare), Markdown-Preisformat/UVP, `commentScore`, `getThreadId` über `#main[data-t-d]`, `toIsoDate` und `pruneEmpty`.
 
 ---
 

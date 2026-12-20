@@ -121,7 +121,7 @@ leere Routen/Parameter/CDN) — kein fertiges Länderprofil.
    Kommentar-Export, Reply-Ausklappen (`moreReplies`) und KI-Export?
 5. **CDN & Bilder prüfen:** Antwortet `media.staticOrigin` mit dem erwarteten Pfadschema?
 6. **Preise/Filter prüfen:** Stimmen Währungsanzeige und Preisformat zur Locale?
-7. **Gates:** `node tools/repo-map-check.mjs && node tools/health-check.mjs --offline`.
+7. **Gates:** `node tools/tests/run-tests.mjs && node tools/repo-map-check.mjs && node tools/health-check.mjs --offline`.
 8. **Smoke-Test pro Domain:** Listing-Export (JSON/MD, +2 Seiten), Thread-Export (JSON/Cockpit),
    Preis-/Kommentar-Anzeige und Filter — nur manuell per Klick, kein unbeaufsichtigter Export.
 

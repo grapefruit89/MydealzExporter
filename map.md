@@ -34,6 +34,8 @@ summary: "Kanonische LLM-Map: Inventar, Task-to-File-Matrix und Live-Fakten für
 | [`tools/repo-map-check.mjs`](tools/repo-map-check.mjs) | Budget-Gate Cockpit (AGENTS ≤ 70, map ≤ 100 Z., Module 15–40 KiB, Bootstrap) |
 | [`tools/health-check.mjs`](tools/health-check.mjs) | Health-Check: Code-/Manifest-Gates, Script-Auflösung, GraphQL-/DOM-Drift (`--offline`) |
 | [`tools/platform-check.mjs`](tools/platform-check.mjs) | Offline-Check: Registry, mydealz-Plugin, Fallback, Formatierer |
+| [`tools/tests/run-tests.mjs`](tools/tests/run-tests.mjs) · [`harness.mjs`](tools/tests/harness.mjs) | Zero-Dependency-VM-Harness (Zero-Build-Ladereihenfolge) + Test-Runner (Konzepttransfer) |
+| [`tools/tests/content-pure.test.mjs`](tools/tests/content-pure.test.mjs) | Regressionstests: Profil-Routen, `data-vue3`, Columnar/MD, Thread-State |
 | [`tools/deal-schema-map.json`](tools/deal-schema-map.json) | Soll-Feldliste (16 Felder) für Drift-Checks |
 
 ## 2. Task-to-File-Matrix (1-Zeilen-Disziplin)
