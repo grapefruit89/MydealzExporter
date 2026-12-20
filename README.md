@@ -11,6 +11,17 @@ Eine Chrome-Extension (Manifest V3, Vanilla JS) für [mydealz.de](https://www.my
 
 **Kein Backend, keine Cloud-Pflicht, kein Framework.** Alles läuft lokal in deinem eingeloggten Browser.
 
+### Abgrenzung zum Schwesterprojekt
+
+| Bereich | `MydealzExporter` (dieses Repo) | [`mydealz-Managergpt`](https://github.com/grapefruit89/mydealz-Managergpt) |
+|---|---|---|
+| **Kernauftrag** | Deals, Suchen und Threads LLM-gerecht aufbereiten: Columnar-JSON + Markdown, Deal-Scan, KI-Analyse/Q&A, 2×2-Cockpit | Filtern, Händler/User blocken, Preis-/Temperaturgrenzen, Einstellungen, Sortier-Gedächtnis, Permalink-Werkzeuge |
+| **Export** | Eigenständiges Export-/Analyse-Cockpit (UC1 + UC2) inkl. Token-Guide und Columnar-Matrix | Nur dünne optionale KI-Kontext-Plugins (Prompt-Markdown/Listing-Markdown) — kein Cockpit, keine Exportmatrix |
+| **Gemeinsam** | Adblock/Tracking-Block (`adblock/`), Plattform-Plugin-Registry (`content/platforms/`), robuste Retry-/Rate-Limit-Politik, Health-Check, Zero-Dependency-Tests | dito |
+| **Trennung** | Eigenständiges Zero-Build-Projekt; keine Code-Abhängigkeit zu `mydealz-Managergpt` | Eigene Architektur (Concatenation-Build); Konzepttransfer statt Kopie |
+
+Filter- und Manager-Funktionen gehören in `mydealz-Managergpt`; neue Exportformate oder Cockpit-Features gehören hierher.
+
 ---
 
 ## Kompatibilität
@@ -311,6 +322,7 @@ query($filter: CommentFilter!, $limit: Int, $page: Int) {
 ### Robustheit
 
 - **Retry/Backoff** nur bei transienten Fehlern (408/429/5xx, Netzwerk), 403/404 werfen sofort; `Retry-After`-Header schlagen das Eigen-Backoff
+- **Persistenter Export-Modus:** Hard-Cap 5 Versuche, 10 s × 1,25^k; sichtbarer Sekunden-Countdown mit Klick = Retry sofort (`FETCH_WAIT.skip`)
 - **Rate-Limit-Disziplin** überall: 300–700 ms Pausen, gedeckelte Extraseiten, pausierte Reply-Batches
 - **CSRF** aus Meta-Tag mit `xsrf_t`-Cookie-Fallback (inkl. Unquoting)
 - Fehlermeldungen im Button-Label sind verständlich: „Rate-Limit (429)", „Kein XSRF-Token", „Netzwerk-Timeout" — keine stillen Fehler
@@ -346,7 +358,7 @@ Konsequenz: **nutzen auf eigenes Risiko** (persönliche Nutzung, sinnvolles Temp
 ## Bekannte Grenzen
 
 - **Verborgene Replies:** Sehr tiefe Reply-Bäume kann die API deckeln (`_hiddenReplies`-Feld zeigt die Anzahl transparent im Cockpit)
-- **Rate-Limit bei HTTP 200 + HTML:** mydealz liefert bei Drosselung gelegentlich HTML statt JSON — `fetchWithRetry` erkennt das als transientes Problem und wiederholt mit Backoff
+- **Rate-Limit bei HTTP 200 + HTML:** mydealz liefert bei Drosselung gelegentlich HTML statt JSON — `fetchWithRetry` erkennt das als transientes Problem und wiederholt im persistenten Modus mit Backoff, Countdown und Skip
 - **KI nur mit API-Key:** Groq (`gsk_…`), OpenAI (`sk-…`) oder Gemini (`AIza…`) im Popup hinterlegen; ohne gültigen Key erscheint eine klare Fehlermeldung (kein On-Device-Fallback)
 - **Gutscheine/Diskussionen:** Preis-/Händler-Felder sind dort naturgemäß `null`
 - **Preis-Felder sind Community-Eintragungen:** `price`/`discountPct` sind das, was der Poster eingetippt hat — auf Freebies- und Coupon-Threads fehlen sie vollständig (Feldabdeckung je Kategorie 55–80 %), gelegentlich weichen sie vom Titeltext ab. Der Titel bleibt die menschenlesbare Quelle der Wahrheit

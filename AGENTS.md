@@ -32,8 +32,7 @@ summary: "Verhaltensvertrag: MV3-Vanilla-Invarianten, Zero-Polyfill-Chromium-Bas
 6. **Datenquellen statt CSS-Klassen:** GraphQL `/graphql`, `data-vue3`-Payloads, `data-t`-Hooks.
    Styling-Klassen sind kein Vertrag und taugen nicht als Selektor.
 7. **Keine neuen Hosts oder Permissions** ohne ausdrückliches Go; `manifest.json` ist die Liste.
-8. **Drei Use-Cases, eingefroren:** Listing-Export (UC1), Deal-/Kommentar-Export (UC2) und
-   Adblock/Tracking-Block (UC3, digitale Selbstverteidigung); Rest nur nach Auftrag, siehe `docs/review_grok.md` §11.
+8. **Drei Use-Cases, eingefroren:** Listing-Export (UC1), Deal-/Kommentar-Export (UC2) und Adblock/Tracking-Block (UC3, digitale Selbstverteidigung); Rest nur nach Auftrag (`docs/review_grok.md` §11). **Scope-Grenze:** Filter-/Manager-Funktionen gehören ins Schwesterprojekt `mydealz-Managergpt`; hier nur Export/Analyse/UC3.
 9. **Tiefe Module, 15–40 KiB [anchor:deep-modules]:** Jede Content-/UI-JS-Datei liegt zwischen
    15 und 40 KiB (≈300–800 Zeilen) — Ausnahmen: `adblock/`, Bootstrap `content/shared.js` und
    Konfig-Plugins `content/platforms/*.js` (jeweils ≤ 40 KiB). Kleinere Shallow Modules kosten
